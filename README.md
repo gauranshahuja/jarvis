@@ -1,248 +1,135 @@
-# J.A.R.V.I.S.
+<div align="center">
 
-Your own offline voice assistant for Windows. Speech recognition runs locally
-(Vosk), it talks back with the Windows voice, and a small arc-reactor window
-shows a live mic waveform, what you said, and what it replied. Optional Claude
-AI brain answers anything the built-in skills don't know.
+# 🤖 J.A.R.V.I.S.
 
-## Run it
+### A fully-offline, movie-style voice assistant for Windows — English + Hindi, 24 skills, biometric security, hand & eye control, and Doctor-Strange-style hand magic.
 
-Double-click **`run.bat`**. When the reactor pulses blue, it's listening. Say:
+![Python](https://img.shields.io/badge/Python-3.13-3776AB?style=flat-square&logo=python&logoColor=white)
+![Vosk](https://img.shields.io/badge/Vosk-Offline_STT-FF6F00?style=flat-square)
+![OpenCV](https://img.shields.io/badge/OpenCV-Face_%26_Hand-5C3EE8?style=flat-square&logo=opencv&logoColor=white)
+![Offline](https://img.shields.io/badge/100%25-Offline-2ea44f?style=flat-square)
+![Platform](https://img.shields.io/badge/Windows-0078D6?style=flat-square&logo=windows&logoColor=white)
 
-> **"Jarvis, open chrome"**
+*Speech recognition runs locally (Vosk). It talks back, shows a live arc-reactor HUD, recognizes your face, obeys only your voice, and — with an optional AI brain — answers anything.*
 
-**Want a standalone app (no Python needed)?** Double-click **`build.bat`** to
-build `dist\JARVIS\JARVIS.exe` — a portable folder you can zip and share. See
-[DISTRIBUTION.md](DISTRIBUTION.md).
+</div>
 
-On launch you get a **cinematic boot sequence** — system checks light up, the
-arc reactor charges, and JARVIS greets you ("All systems online, good
-evening sir"). Press any key to skip it, or start with `--no-boot`.
+---
 
-After a command it stays awake for ~8 seconds (a green "conversation open"
-dot shows), so you can chain follow-ups without repeating "Jarvis". Untick the
-**wake word** checkbox to make it obey every sentence.
+## ⚡ Highlights
 
-## What it can do
-
-Each capability is a **skill** — fuzzy phrase matching means you don't have to
-say the exact words below; natural sentences work too.
-
-| Say "Jarvis, ..." | Does |
+| | |
 |---|---|
-| `open chrome / notepad / vs code / spotify / <any installed app>` | Opens it — discovers apps from your Start Menu automatically |
-| `open trackpad / magic / eye mouse` | Launches your hand-tracking projects |
-| `search for <x>` / `youtube <x>` / `wikipedia <x>` | Web search |
-| `volume up / down / mute`, `play / pause / next song` | Volume & media |
-| `minimize / maximize / close window`, `switch app`, `show desktop` | Window control |
-| `set a timer for 5 minutes` / `remind me in 10 minutes to <x>` | Timers & reminders — **survive restart**; "cancel timer" to clear |
-| `what is 15 percent of 2000` / `calculate 25 times 4` | Maths & percentages |
-| `take a note <x>` / `read my notes` | Notes (saved to `notes.txt`) |
-| `what's the capital of japan` / any question | Looks it up online, reads back the answer (logs it too) |
-| `what did i ask` / `my questions` | Reads your recent questions back |
-| `how are you` / `good morning` / `who are you` | Natural chit-chat (English + Hindi) |
-| `flip a coin` / `roll a dice` / `pick a number` | Quick games (bilingual) |
-| `system status` / `battery` / `diagnostics` | Spoken CPU / RAM / battery report |
-| `repeat that` / `say that again` | Repeats its last reply |
-| `speak faster` / `speak slower` / `normal speed` | Adjusts its talking speed |
-| `be quiet` / `talk to me` | Stop / resume JARVIS talking on its own |
-| `magic mode` / `iron man` / `doctor strange` | **Fullscreen cinematic hand-magic** ✨ |
-| `hand tracking` / `virtual mouse` | Hand becomes the mouse |
-| `eye control` | Hands-free head/eye cursor |
-| `speak hindi` / `speak english` | Switch JARVIS's language |
-| `take a screenshot` | Saves to your Pictures folder |
-| `type <words>` | Types wherever your cursor is |
-| `what time is it` / `what's the date` / `weather` | Info |
-| `tell me a joke` / `who are you` / `what can you do` | Chat |
-| `lock the computer` / `shutdown` / `restart` | System (shutdown & restart ask you to say "yes") |
-| `goodbye` | JARVIS powers down |
+| 🗣️ **Fully offline speech** | Vosk-powered recognition — no cloud needed for the core experience |
+| 🌐 **Bilingual** | Understands & replies in **English and Hindi** (native Hinglish, not translation) |
+| 🧠 **Optional AI brain** | Plug in a Claude API key for conversational answers with memory |
+| 🎬 **Holographic HUD** | Fullscreen sci-fi dashboard — 3D reactor, globe, live waveform, system gauges |
+| 👤 **Face recognition** | Greets you by name, self-learning, fully offline (OpenCV LBPH) |
+| 🔒 **Voice lock** | Obeys *only* your enrolled voiceprint — ignores everyone else |
+| ✋ **Hand & eye control** | Your hand becomes the mouse; or drive the cursor with your head/eyes |
+| 🪄 **Hand magic** | Doctor-Strange / Iron-Man gesture spells — portals, lightning, energy balls |
+| 🛠️ **24 voice skills** | Apps, web, media, timers, maths, notes, system reports & more |
+| 📦 **Standalone build** | One click → a portable `.exe` you can share (no Python needed) |
 
-## Holographic HUD — the movie-style interface 🎬
+## 🚀 Quick Start
 
-Say **"Jarvis, show yourself"** (or "interface" / "hologram" / "full screen"),
-or click **◈ HOLOGRAM** in the window. The whole screen becomes a sci-fi JARVIS
-dashboard:
-
-- a big **3D reactor** at the centre with a live voice spectrum
-- **CHRONO** — live clock & date
-- **SYSTEM** — real CPU / RAM / battery gauges
-- **GEO-SCAN** — a rotating 3D wireframe globe
-- **AUDIO** — your live voice waveform
-- **COMMS** — scrolling log of what you said and JARVIS replied
-- live transcript + reply under the reactor, all reacting to your voice
-
-Everything keeps listening while the HUD is up. Press **Esc** or **F** to
-return to the normal window.
-
-## The gesture experiences — all launched by voice
-
-JARVIS is now the hub for your hand-tracking apps. Just say:
-
-- **"Jarvis, magic mode"** (or "iron man" / "doctor strange") → a **fullscreen,
-  cinematic 3D** magic window opens. It starts **LOCKED** — perform your secret
-  **key spell** (default: fist → open palm → horns 🤘) to unlock the powers.
-  Then cast spells with real 3D depth: portals with receding tunnels, tilted
-  shields, **lightning between your hands**, a **3D energy ball you grow and
-  throw**, a **force-field dome**, and **time-freeze**. Sessions **auto-record
-  privately** to `hand-trackpad/recordings/`. `Q` to close. Only your enrolled
-  voice can launch it.
-- **"Jarvis, hand tracking"** → your hand becomes the mouse.
-- **"Jarvis, eye control"** → hands-free cursor; move your head, blink to click.
-
-## Hindi + English — JARVIS speaks both
-
-Say **"Jarvis, speak Hindi"** and it switches to Hinglish: *"Theek hai sir, ab
-main Hindi mein baat karunga."* — and replies in Hindi from then on ("Awaaz
-badha di", "Khol raha hoon Chrome"). Say **"Jarvis, speak English"** to switch
-back. Your choice is remembered.
-
-It also **understands** Hindi commands ("awaaz badhao", "chrome chalu karo",
-"agla gaana", "kitne baje", "kaise ho", "sikka uchalo") — a Hindi speech model
-runs alongside the English one. In Hindi mode JARVIS now replies in **natural,
-native Hinglish** (not word-by-word translation) — *"Mera naam JARVIS hai, sir"*,
-*"Abhi dopahar ke 3 baj rahe hain, sir"* — and even its self-initiated lines
-(greetings, hourly chimes) switch to Hindi.
-
-## JARVIS speaks like JARVIS
-
-- **Voice**: picks the most JARVIS-like voice on your PC (a male British voice
-  if you have one, otherwise British Hazel), at a measured pace.
-- **Speaks every answer aloud** — and with a Claude API key set (see Settings),
-  it answers *any* question in a warm, witty, two-sentence spoken reply, like
-  the movie. Try *"Jarvis, what should I cook tonight?"*
-- **Proactive** — it talks on its own too: greets you on launch, chimes the
-  hour, and nudges you if you're up too late. Say **"Jarvis, be quiet"** to
-  stop it talking unprompted, or **"talk to me"** to bring it back.
-
-> Note: your PC currently has no Hindi system voice, so Hindi is spoken in
-> Roman/Hinglish words using the English voice (still clear). To get a true
-> Hindi accent, install a Hindi voice once: Windows Settings → Time & Language
-> → Language & region → Add a language → **Hindi** → tick "Speech". JARVIS will
-> use it automatically next launch.
-
-## Face recognition — "Welcome back, sir" 👤
-
-JARVIS can recognise your face and greet you by name. Run **`enroll_face.bat`**
-once: it captures ~25 shots of your face (look at the camera, turn your head a
-little) and learns you. After that:
-
-- On launch it takes a quick ~3-second look and says *"Welcome back, Gauransh.
-  Always a pleasure, sir."* — then the camera turns off (privacy-friendly).
-- Any time, say **"Jarvis, who am I"** / **"scan my face"** to be identified.
-- The HUD shows a **USER: <name> ✓** chip when you're recognised.
-
-**Self-learning**: every time it confidently recognises you, it quietly keeps
-that face shot and periodically retrains — so it gets better at knowing you in
-different light and angles, automatically, over time.
-
-Fully offline (OpenCV LBPH — no heavy libraries). Adjust strictness with
-`face_threshold` in `config.json` (higher = more lenient; default 70). Delete
-`face_model.yml` to make it forget you.
-
-## Voice lock — JARVIS obeys only your voice
-
-By default anyone can talk to JARVIS. To lock it to **only your voice**:
-
-1. Double-click **`enroll.bat`** once.
-2. It records you reading 5 short phrases (~4 seconds each) and builds your
-   **voiceprint** — a digital fingerprint of your voice (pitch, tone, accent).
-3. From then on, run JARVIS normally. Every command is checked against your
-   voiceprint; anyone else's voice is silently ignored. The window shows
-   "🔒 voice lock ON".
-
-How it works: your voice becomes a 256-number vector. Each spoken command is
-turned into the same kind of vector and compared by similarity — only a close
-match (strict by default) is obeyed.
-
-- **Your own voice getting rejected** (mic far away, cold/blocked nose)? Lower
-  the strictness: open `config.json` and set `"voice_threshold": 0.65` (default
-  is `0.75`). Or just re-run `enroll.bat` to retrain.
-- **Turn voice lock off:** delete `voiceprint.npy` from this folder.
-- Verified working: in testing, the owner's voice matched at 0.99 and a
-  different voice scored 0.45 (rejected).
-
-## Asking questions — JARVIS looks it up for you
-
-Ask a real **question** it doesn't have a command for, and it answers like a
-person would — *"let me look that up for you"* — then reads back a short answer
-from the web. No API key needed.
-
-> *"Jarvis, what's the capital of Japan?"* → "So, the capital of Japan is Tokyo..."
-> *"Jarvis, who is Albert Einstein?"* · *"Jarvis, how tall is Mount Everest?"*
-
-It only searches when you actually **ask a question** (starts with what/who/
-where/why/how/kya/kaun…, or you say "search"/"explain"). Random chatter or
-half-heard words are **never** searched — it just says "sorry, I didn't catch
-that." Answers come from DuckDuckGo and Wikipedia; every question is saved to
-`questions_log.txt` (ask *"what did I ask?"* to hear recent ones).
-
-JARVIS also chats naturally — try *"how are you"*, *"good morning"*,
-*"who are you"*, *"thank you"* — the replies vary and sound human.
-
-## Settings & the AI brain — hidden behind a secret word 🔐
-
-JARVIS has a **hidden Settings panel** for the API key and options. It stays
-**locked** — there's no visible key box — until you **speak the secret word**.
-
-1. Say **"Jarvis, override protocol"** (the default secret word).
-2. JARVIS replies *"Access granted. Settings unlocked"* and the Settings panel
-   opens (the button in the window also unlocks).
-3. There you can paste your **Claude API key**, pick the model, switch language,
-   and even change the secret word itself. Hit **Save** — it applies instantly,
-   no restart.
-
-With a key in, JARVIS uses **Claude** for questions (smarter, conversational,
-latest info) instead of web look-up — and it now **remembers the conversation**,
-so you can ask follow-ups: *"What's the capital of Japan?"* → *"And its
-population?"* and it knows what "its" means. Context is kept for a few minutes,
-then forgotten. Without it, the offline web answers work
-fine. You can also set the key the old way (`anthropic_api_key` in
-`config.json` or the `ANTHROPIC_API_KEY` env var) — but the voice-unlock panel
-is the easy way, and keeps the key field hidden until you ask for it.
-
-> Tip: change the secret word in the Settings panel to something only you'd
-> say, so nobody else can open it.
-
-## Add your own commands
-
-Open `skills.py`. Each command is a small `Skill` class — copy one, set its
-`triggers`, implement `run()`, and add it to `build_skills()` at the bottom.
-That's the whole extension story. App aliases live in `appindex.py`.
-
-## Tips & troubleshooting
-
-- **Speak clearly, not too fast.** The model is tuned for Indian English.
-- **Mic not working?** Settings → Privacy & security → Microphone, and check
-  the right mic is the Windows default input device.
-- It ignores its own voice while speaking, so it won't trigger itself.
-- Settings persist in `config.json`; notes in `notes.txt`; the app list is
-  cached in `appcache.json` (refreshed in the background each launch).
-
-## Setup from scratch
-
-**1. Install dependencies**
-
-```
+```bash
+# 1. Install dependencies
 py -3.13 -m venv .venv
 .venv\Scripts\python.exe -m pip install -r requirements.txt
+
+# 2. Download speech models (see table below)
+
+# 3. Run
+run.bat
 ```
 
-**2. Download the speech models** (kept out of the repo because they're large)
+When the reactor pulses blue, it's listening:
 
-| Language | Download | Extract into folder |
-|----------|----------|---------------------|
+> 🎙️ *"Jarvis, open chrome"* · *"Jarvis, system status"* · *"Jarvis, magic mode"* · *"Jarvis, speak Hindi"*
+
+### Speech models (kept out of the repo — large binaries)
+
+| Language | Download | Extract into |
+|----------|----------|--------------|
 | English  | [vosk-model-small-en-in-0.4](https://alphacephei.com/vosk/models/vosk-model-small-en-in-0.4.zip) (~36 MB) | `model\` |
 | Hindi    | [vosk-model-small-hi-0.22](https://alphacephei.com/vosk/models/vosk-model-small-hi-0.22.zip) (~42 MB) | `model-hi\` |
 
-More models: https://alphacephei.com/vosk/models
+## 🎙️ Voice Skills
 
-**3. (Optional) Enable the AI brain** — run JARVIS, say *"override protocol"* to open
-Settings, and paste your Anthropic API key (stored locally in `config.json`, which is
-git-ignored). Or set the `ANTHROPIC_API_KEY` environment variable. JARVIS works fully
-offline without this — the key only powers conversational answers.
+Fuzzy phrase matching — natural sentences work, you don't need exact words.
 
-**4. Run**
+| Say "Jarvis, ..." | Does |
+|---|---|
+| `open chrome / vs code / <any installed app>` | Opens it (auto-discovers Start Menu apps) |
+| `search for <x>` / `youtube <x>` / `wikipedia <x>` | Web search |
+| `volume up / mute`, `play / pause / next song` | Volume & media |
+| `minimize / close window`, `switch app`, `show desktop` | Window control |
+| `set a timer for 5 minutes` / `remind me in 10 minutes` | Timers & reminders (**survive restart**) |
+| `what is 15 percent of 2000` | Maths & percentages |
+| `take a note <x>` / `read my notes` | Notes |
+| `what's the capital of japan` / any question | Looks it up, reads the answer aloud |
+| `system status` / `battery` / `diagnostics` | Spoken CPU / RAM / battery report |
+| `magic mode` / `iron man` / `doctor strange` | **Fullscreen cinematic hand-magic** ✨ |
+| `hand tracking` / `virtual mouse` | Hand becomes the mouse |
+| `eye control` | Hands-free head/eye cursor |
+| `speak hindi` / `speak english` | Switch language |
+| `take a screenshot` / `type <words>` | Screenshot / dictation |
+| `lock the computer` / `shutdown` / `restart` | System (confirms first) |
+
+*…and more — see the full list in the sections below.*
+
+## 🪄 The gesture experiences
+
+All launched by voice:
+
+- **"magic mode"** → a fullscreen, cinematic 3D magic window. Starts **LOCKED** — perform your secret **key spell** (default: fist → open palm → horns 🤘) to unlock. Then cast spells with real 3D depth: portals, tilted shields, **lightning between your hands**, a **3D energy ball you grow and throw**, a **force-field dome**, and **time-freeze**. Only your enrolled voice can launch it.
+- **"hand tracking"** → your hand becomes the mouse (in-air and on-surface).
+- **"eye control"** → hands-free cursor; move your head, blink to click.
+
+## 🎬 Holographic HUD
+
+Say **"Jarvis, show yourself"** — the whole screen becomes a sci-fi dashboard: a 3D arc reactor with live voice spectrum, a live clock, real CPU/RAM/battery gauges, a rotating 3D wireframe globe, your live voice waveform, and a scrolling comms log. Esc/F to return.
+
+## 🔐 Security
+
+- **Voice lock** — run `enroll.bat` once; JARVIS builds a 256-number voiceprint and from then on obeys *only* your voice (in testing: owner matched 0.99, others rejected at 0.45).
+- **Face recognition** — run `enroll_face.bat`; greets you by name, self-learns over time, fully offline (OpenCV LBPH). *(Your enrolled face/voice data stays local and is git-ignored.)*
+- **Hidden settings** — the API-key panel stays invisible until you speak a secret word (*"override protocol"*).
+
+## 🌐 English + Hindi
+
+Say **"speak Hindi"** → JARVIS switches to natural Hinglish (*"Mera naam JARVIS hai, sir"*, *"Abhi 3 baj rahe hain"*) — replies, greetings, and hourly chimes all switch. It also **understands** Hindi commands (*"awaaz badhao"*, *"chrome chalu karo"*, *"agla gaana"*) via a Hindi speech model running alongside the English one.
+
+## 🧠 Optional AI brain
+
+Say **"override protocol"** to unlock Settings, paste a **Claude API key**, and JARVIS answers *any* question conversationally — with short-term memory for follow-ups (*"capital of Japan?"* → *"and its population?"*). Without a key, offline DuckDuckGo/Wikipedia answers work fine. *(The key is stored locally in `config.json`, which is git-ignored — copy `config.json.example` to start.)*
+
+## 🧩 Architecture
 
 ```
-run.bat
+jarvis.py      → main app + window/UI loop
+core.py        → speech recognition, TTS, command routing
+skills.py      → all 24 voice skills (extend here)
+brain.py       → optional Claude AI integration + conversation memory
+answers.py     → offline web answers (DuckDuckGo / Wikipedia)
+hud.py         → holographic fullscreen dashboard
+boot.py        → cinematic boot sequence
+faceauth.py    → offline face recognition (OpenCV LBPH)
+voiceauth.py   → voiceprint speaker verification
+proactive.py   → self-initiated greetings / chimes
+reminders.py   → persistent timers & reminders
+appindex.py    → Start-Menu app discovery
 ```
+
+**Add your own command:** open `skills.py`, copy a `Skill` class, set its `triggers`, implement `run()`, register it in `build_skills()`. App aliases live in `appindex.py`.
+
+## 📦 Standalone build
+
+Double-click **`build.bat`** → `dist\JARVIS\JARVIS.exe`, a portable folder you can zip and share (no Python needed). See [DISTRIBUTION.md](DISTRIBUTION.md).
+
+---
+
+<div align="center">
+<sub>Built by <a href="https://github.com/gauranshahuja">Gauransh Ahuja</a> · Python · Vosk · OpenCV · 100% offline</sub>
+</div>
