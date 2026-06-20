@@ -1,0 +1,35 @@
+# ---- Vosk speech models (downloaded separately, see README) ----
+model/
+model-hi/
+
+# ---- Personal / biometric data (NEVER commit) ----
+voiceprint.npy
+face_model.yml
+face_samples/
+config.json
+notes.txt
+questions_log.txt
+appcache.json
+
+# ---- Python ----
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+venv/
+env/
+
+# ---- PyInstaller build output ----
+build/
+dist/
+*.manifest
+
+# ---- Secrets / env ----
+.env
+.env.*
+
+# ---- OS / editor ----
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/

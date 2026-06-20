@@ -1,0 +1,803 @@
+"""
+JARVIS skills — each capability is a small self-contained Skill class.
+To add a command: subclass Skill, list trigger phrases, implement run(),
+and add it to build_skills() at the bottom. That's the whole extension story.
+"""
+
+import ctypes
+import datetime
+import os
+import random
+import subprocess
+import threading
+import time
+import urllib.parse
+import urllib.request
+import webbrowser
+
+import appindex
+from core import Skill, VK, press, parse_number, save_config, NOTES_PATH, reply2
+
+JOKES = [
+    "Why do programmers prefer dark mode? Because light attracts bugs.",
+    "I told my computer I needed a break. It said: no problem, I'll go to sleep.",
+    "Why did the computer go to the doctor? It had a virus.",
+    "There are 10 kinds of people: those who understand binary and those who don't.",
+    "I would tell you a UDP joke, but you might not get it.",
+]
+
+PROJECTS = {
+    "trackpad": ("hand-trackpad", "hand_trackpad.py"),
+    "hand trackpad": ("hand-trackpad", "hand_trackpad.py"),
+    "magic": ("hand-trackpad", "magic_hands.py"),
+    "magic hands": ("hand-trackpad", "magic_hands.py"),
+    "doctor strange": ("hand-trackpad", "magic_hands.py"),
+    "eye mouse": ("hand-trackpad", "eye_mouse.py"),
+}
+
+
+def _launch_project(folder, script, extra_args=()):
+    """Launch a sibling hand-tracking app. Returns True if launched.
+    Tries the project's own venv python, then a bundled exe, then system py."""
+    import shutil
+    base = os.path.join(os.path.dirname(appindex.HERE), folder)
+    candidates = [
+        os.path.join(base, ".venv", "Scripts", "python.exe"),
+        os.path.join(appindex.HERE, folder, ".venv", "Scripts", "python.exe"),
+    ]
+    py = next((c for c in candidates if os.path.exists(c)), None)
+    script_path = os.path.join(base, script)
+    try:
+        if py and os.path.exists(script_path):
+            subprocess.Popen([py, script_path, *extra_args], cwd=base)
+            return True
+        # fallback: a packaged sibling exe (e.g. magic_hands.exe) next to us
+        exe = os.path.join(appindex.HERE, os.path.splitext(script)[0] + ".exe")
+        if os.path.exists(exe):
+            subprocess.Popen([exe, *extra_args])
+            return True
+    except Exception:
+        pass
+    return False
+
+
+class Powers(Skill):
+    """Voice-launch the hand/eye/magic experiences — JARVIS is the hub."""
+    name = "powers"
+    triggers = ("magic mode", "magic", "doctor strange", "iron man",
+                "hand tracking", "hand control", "virtual mouse", "trackpad",
+                "eye control", "eye mouse", "control with my eyes",
+                "control with my hand", "jadoo", "jaadu")
+    help = ("magic mode / iron man / hand tracking / eye control "
+            "— launch the gesture experiences")
+    priority = 2  # beat the generic OpenApp on these words
+
+    def match(self, text, toks):
+        # don't hijack searches like "search for iron man movie"
+        if any(w in toks for w in ("search", "google", "youtube", "wikipedia",
+                                   "movie", "film", "video")):
+            return 0.0
+        from core import score_phrase
+        return score_phrase(toks, self.triggers)
+
+    def run(self, text, toks):
+        # Owner-gated: the listen loop already rejects any voice that doesn't
+        # match the enrolled owner's voiceprint before a command ever reaches
+        # here, so reaching Powers.run means the owner spoke it. Inside magic,
+        # the gesture key-spell adds a second lock before spells go live.
+        if "eye" in text:
+            if _launch_project("hand-trackpad", "eye_mouse.py"):
+                return "Eye control online. Move your head, blink to click."
+            return self._missing("eye control")
+        if any(w in text for w in ("hand tracking", "hand control",
+                                   "virtual mouse", "trackpad",
+                                   "control with my hand")):
+            if _launch_project("hand-trackpad", "hand_trackpad.py"):
+                return "Hand tracking online. Your hand is now the mouse."
+            return self._missing("hand tracking")
+        # default: the magic show, fullscreen + cinematic. Opens LOCKED — the
+        # owner performs the secret key spell to begin (and it auto-records).
+        theme = "iron" if "iron" in text else "strange"
+        if _launch_project("hand-trackpad", "magic_hands.py",
+                           ["--fullscreen", "--theme", theme]):
+            name = "Iron Man" if theme == "iron" else "Doctor Strange"
+            return (f"{name} magic loading. Perform your key spell to unlock "
+                    f"the powers, sir.")
+        return self._missing("magic")
+
+    @staticmethod
+    def _missing(what):
+        return (f"The {what} module isn't installed next to me, sir. "
+                f"Install the hand-trackpad pack to enable it.")
+
+
+class OpenApp(Skill):
+    name = "open app"
+    triggers = ("open", "launch", "start", "run", "khol", "kholo")
+    help = "open <app> — launches any installed program"
+
+    def __init__(self, ctx):
+        super().__init__(ctx)
+        self.index = appindex.load_index()
+
+    def match(self, text, toks):
+        if any(t in toks for t in ("open", "launch", "start", "run",
+                                   "khol", "kholo", "kholdo", "chalu", "chalao")):
+            return 0.75
+        return 0.0
+
+    def run(self, text, toks):
+        # strip the verb to get the app name
+        target_text = text
+        for verb in ("open", "launch", "start", "run", "kholo", "khol do",
+                     "khol", "chalu karo", "chalu", "chalao", "the", "app",
+                     "please", "karo", "kar do"):
+            target_text = target_text.replace(verb, " ")
+        target_text = target_text.strip()
+
+        # your own projects win first
+        for pname, (folder, script) in PROJECTS.items():
+            if pname in text:
+                base = os.path.join(os.path.dirname(appindex.HERE), folder)
+                py = os.path.join(base, ".venv", "Scripts", "python.exe")
+                subprocess.Popen([py, os.path.join(base, script)], cwd=base)
+                self.ctx.state.last_app = pname
+                return f"Launching {pname}."
+
+        name, app = appindex.resolve(target_text, self.index)
+        if not app:
+            return f"I couldn't find an app called {target_text}."
+        self.ctx.state.last_app = name
+        try:
+            if app.lower().endswith(".lnk"):
+                os.startfile(app)
+            else:
+                subprocess.Popen(f'start "" {app}', shell=True)
+        except Exception:
+            return f"I had trouble opening {name}."
+        return f"Opening {name}."
+
+
+class CloseApp(Skill):
+    name = "window control"
+    triggers = ("close window", "minimize", "maximize", "minimise",
+                "show desktop", "switch window", "switch app")
+    help = "minimize / maximize / close window, switch app, show desktop"
+
+    def run(self, text, toks):
+        if "minim" in text:
+            press(VK["lwin"], VK["down"]); return "Minimized."
+        if "maxim" in text:
+            press(VK["lwin"], VK["up"]); return "Maximized."
+        if "show desktop" in text:
+            press(VK["lwin"], VK["d"]); return "Showing desktop."
+        if "switch" in text:
+            press(VK["alt"], VK["tab"]); return None
+        if "close" in text:
+            # Alt+F4
+            ctypes.windll.user32.keybd_event(VK["alt"], 0, 0, 0)
+            ctypes.windll.user32.keybd_event(0x73, 0, 0, 0)
+            ctypes.windll.user32.keybd_event(0x73, 0, 2, 0)
+            ctypes.windll.user32.keybd_event(VK["alt"], 0, 2, 0)
+            return "Closed."
+        return None
+
+
+class WebSearch(Skill):
+    name = "web search"
+    triggers = ("search", "google", "youtube", "look up", "find online",
+                "play on youtube", "wikipedia")
+    help = "search <x> / youtube <x> / wikipedia <x>"
+
+    def match(self, text, toks):
+        if any(w in toks for w in ("search", "google", "youtube", "wikipedia")):
+            return 0.7
+        if "look up" in text or "find online" in text:
+            return 0.7
+        return 0.0
+
+    def _subject(self, text, *keys):
+        for k in keys:
+            if k in text:
+                return text.split(k, 1)[1].strip(" .")
+        return text.strip()
+
+    def run(self, text, toks):
+        q = self._subject(text, "search for", "search", "google", "look up",
+                          "youtube", "wikipedia", "find online", "for")
+        if q in ("", "it", "that") and self.ctx.state.last_subject:
+            q = self.ctx.state.last_subject
+        if q:
+            self.ctx.state.last_subject = q
+        enc = urllib.parse.quote(q)
+        if "youtube" in text:
+            webbrowser.open(f"https://www.youtube.com/results?search_query={enc}"
+                            if q else "https://youtube.com")
+            return f"Searching YouTube for {q}." if q else "Opening YouTube."
+        if "wikipedia" in text:
+            webbrowser.open(f"https://en.wikipedia.org/wiki/Special:Search?search={enc}")
+            return f"Looking up {q} on Wikipedia."
+        webbrowser.open(f"https://www.google.com/search?q={enc}")
+        return f"Searching for {q}."
+
+
+class VolumeMedia(Skill):
+    name = "volume & media"
+    triggers = ("volume up", "volume down", "louder", "quieter", "mute",
+                "unmute", "play", "pause", "next song", "next track",
+                "previous song", "previous track", "next", "previous",
+                "awaaz badhao", "awaaz kam", "agla gaana", "pichhla gaana",
+                "gaana chalao", "rok do", "chup")
+    help = "volume up/down, mute, play/pause, next/previous song"
+
+    def match(self, text, toks):
+        # don't hijack "play X on youtube" / searches
+        if any(w in toks for w in ("youtube", "search", "google", "wikipedia")):
+            return 0.0
+        from core import score_phrase
+        return score_phrase(toks, self.triggers)
+
+    def run(self, text, toks):
+        n = parse_number(text)
+        steps = int(n) if n else 4
+        if "volume up" in text or "louder" in text or "increase" in text:
+            for _ in range(steps):
+                press(VK["vol_up"])
+            return "Volume up."
+        if "volume down" in text or "quieter" in text or "decrease" in text:
+            for _ in range(steps):
+                press(VK["vol_down"])
+            return "Volume down."
+        if "mute" in text or "unmute" in text:
+            press(VK["mute"]); return None
+        if "next" in text:
+            press(VK["next"]); return "Next track."
+        if "previous" in text or "last song" in text:
+            press(VK["prev"]); return "Previous track."
+        if "pause" in text or "play" in text or "resume" in text:
+            press(VK["play"]); return None
+        return None
+
+
+class Screenshot(Skill):
+    name = "screenshot"
+    triggers = ("screenshot", "screen shot", "capture screen", "take a picture")
+    help = "take a screenshot (saved to Pictures)"
+
+    def run(self, text, toks):
+        from PIL import ImageGrab
+        path = os.path.join(os.path.expanduser("~"), "Pictures",
+                            f"jarvis_{datetime.datetime.now():%Y%m%d_%H%M%S}.png")
+        ImageGrab.grab().save(path)
+        return "Screenshot saved to your Pictures folder."
+
+
+class TypeText(Skill):
+    name = "dictation"
+    triggers = ("type", "write", "dictate")
+    help = "type <words> — types wherever your cursor is"
+
+    def match(self, text, toks):
+        # decisive: a sentence that starts with "type ..." is unambiguous
+        return 1.0 if text.strip().startswith(("type ", "write ", "dictate ")) else 0.0
+
+    def run(self, text, toks):
+        for k in ("type", "write", "dictate"):
+            if text.strip().startswith(k):
+                phrase = text.split(k, 1)[1].strip()
+                break
+        else:
+            phrase = ""
+        if not phrase:
+            return "What should I type?"
+        self.ctx.say("Typing.")
+        time.sleep(0.8)
+        from pynput.keyboard import Controller
+        Controller().type(phrase)
+        return None
+
+
+class Timer(Skill):
+    name = "timer"
+    triggers = ("set a timer", "timer", "remind me", "reminder", "alarm")
+    help = "set a timer for 5 minutes / remind me in 10 minutes to <x>"
+
+    triggers = ("set a timer", "timer", "remind me", "reminder", "alarm",
+                "cancel timer", "cancel reminder", "clear reminders")
+
+    def run(self, text, toks):
+        rem = getattr(self.ctx, "reminders", None)
+        if any(w in text for w in ("cancel", "clear")):
+            if rem and rem.pending_count():
+                rem.clear()
+                return "All reminders cleared, sir."
+            return "You have no reminders set, sir."
+        n = parse_number(text)
+        if not n:
+            return "How long should the timer be, sir?"
+        unit_sec = 60
+        if "hour" in text:
+            unit_sec = 3600
+        elif "second" in text:
+            unit_sec = 1
+        secs = n * unit_sec
+        label = ""
+        if " to " in text:
+            label = text.split(" to ", 1)[1].strip()
+        human = (f"{int(n)} {'hour' if unit_sec==3600 else 'minute' if unit_sec==60 else 'second'}"
+                 + ("s" if n != 1 else ""))
+        if rem:  # persistent — survives restarts
+            rem.add(secs, label, human + " timer")
+        else:    # fallback: in-memory thread
+            def fire():
+                time.sleep(secs)
+                self.ctx.say(f"Sir, your reminder: {label}." if label
+                             else f"Sir, your {human} timer is up.")
+            threading.Thread(target=fire, daemon=True).start()
+        return f"Timer set for {human}." + (f" I'll remind you to {label}." if label else "")
+
+
+class Calc(Skill):
+    name = "calculator"
+    triggers = ("what is", "calculate", "plus", "minus", "times", "multiplied",
+                "divided", "percent", "square root", "how much is")
+    help = "calculate, percentages, e.g. 'what is 15 percent of 2000'"
+
+    def match(self, text, toks):
+        if any(w in text for w in ("plus", "minus", "times", "multiplied",
+                                   "divided", "percent", "square root")):
+            return 0.85
+        if text.startswith(("what is", "calculate", "how much is")) and \
+                any(c.isdigit() for c in text):
+            return 0.7
+        return 0.0
+
+    def run(self, text, toks):
+        import re
+        t = text
+        # percent of
+        m = re.search(r"(\d+(?:\.\d+)?)\s*percent of\s*(\d+(?:\.\d+)?)", t)
+        if m:
+            a, b = float(m.group(1)), float(m.group(2))
+            return f"{self._fmt(a/100*b)}."
+        if "square root" in t:
+            n = parse_number(t.split("square root", 1)[1])
+            if n is not None:
+                return f"The square root is {self._fmt(n**0.5)}."
+        # word ops -> symbols
+        expr = (t.replace("plus", "+").replace("minus", "-")
+                .replace("times", "*").replace("multiplied by", "*")
+                .replace("divided by", "/").replace("x", "*"))
+        nums = re.findall(r"-?\d+(?:\.\d+)?|[-+*/()]", expr)
+        cleaned = "".join(nums)
+        if not re.search(r"[-+*/]", cleaned):
+            return None
+        try:
+            val = eval(cleaned, {"__builtins__": {}}, {})  # digits/ops only
+            return f"That is {self._fmt(val)}."
+        except Exception:
+            return "I couldn't work that out."
+
+    @staticmethod
+    def _fmt(v):
+        return str(int(v)) if float(v).is_integer() else f"{v:.2f}"
+
+
+class Notes(Skill):
+    name = "notes"
+    triggers = ("take a note", "make a note", "note that", "remember that",
+                "read my notes", "read notes", "what are my notes")
+    help = "take a note <x> / read my notes"
+
+    def run(self, text, toks):
+        if "read" in text or "what are" in text:
+            try:
+                with open(NOTES_PATH, encoding="utf-8") as f:
+                    lines = [l.strip() for l in f if l.strip()]
+            except OSError:
+                lines = []
+            if not lines:
+                return "You have no notes."
+            return "Your notes are: " + "; ".join(lines[-5:])
+        note = text
+        for k in ("take a note", "make a note", "note that", "remember that",
+                  "note", "that"):
+            note = note.replace(k, " ")
+        note = note.strip()
+        if not note:
+            return "What should I note down?"
+        with open(NOTES_PATH, "a", encoding="utf-8") as f:
+            f.write(f"{datetime.datetime.now():%Y-%m-%d %H:%M}  {note}\n")
+        return "Noted."
+
+
+class QuestionLog(Skill):
+    name = "question history"
+    triggers = ("what did i ask", "my questions", "questions i asked",
+                "read my questions", "question history", "what have i asked")
+    help = "what questions did I ask / read my questions"
+
+    def run(self, text, toks):
+        import answers
+        try:
+            with open(answers.QLOG_PATH, encoding="utf-8") as f:
+                lines = [l for l in f if l.startswith("[")]
+        except OSError:
+            lines = []
+        if not lines:
+            return "You haven't asked me any questions yet, sir."
+        recent = lines[-3:]
+        qs = []
+        for l in recent:
+            # "[date] (source) Q: the question"
+            if "Q:" in l:
+                qs.append(l.split("Q:", 1)[1].strip())
+        return "Recently you asked: " + "; ".join(qs)
+
+
+HI_DAYS = {"Monday": "Somvaar", "Tuesday": "Mangalvaar",
+           "Wednesday": "Budhvaar", "Thursday": "Guruvaar",
+           "Friday": "Shukravaar", "Saturday": "Shanivaar",
+           "Sunday": "Ravivaar"}
+HI_MONTHS = {"January": "January", "February": "February", "March": "March",
+             "April": "April", "May": "May", "June": "June", "July": "July",
+             "August": "August", "September": "September", "October": "October",
+             "November": "November", "December": "December"}
+
+
+class TimeDate(Skill):
+    name = "time & date"
+    triggers = ("what time", "the time", "what's the time", "what day",
+                "what's the date", "the date", "today's date",
+                "samay", "time kya", "kitne baje", "aaj kaun sa din",
+                "aaj ki date", "tareekh")
+    help = "what time is it / what's the date"
+
+    def match(self, text, toks):
+        # require an actual time/date word — don't match on filler like "what"
+        keys = ("time", "date", "day", "clock", "samay", "baje", "din",
+                "tareekh")
+        if not any(w in toks or w in text for w in keys):
+            return 0.0
+        from core import score_phrase
+        return max(score_phrase(toks, self.triggers), 0.6)
+
+    def run(self, text, toks):
+        now = datetime.datetime.now()
+        if any(w in text for w in ("date", "day", "din", "tareekh")):
+            en = "Today is " + now.strftime("%A, %d %B %Y")
+            hi = (f"Aaj {HI_DAYS.get(now.strftime('%A'))} hai, "
+                  f"{now.day} {now.strftime('%B')} {now.year}, sir.")
+            return reply2(en, hi)
+        t = now.strftime("%I:%M %p").lstrip("0")
+        return reply2(f"It is {t}, sir.", f"Abhi {t} ho rahe hain, sir.")
+
+
+class Weather(Skill):
+    name = "weather"
+    triggers = ("weather", "temperature", "how hot", "how cold", "forecast")
+    help = "weather (needs internet)"
+
+    def match(self, text, toks):
+        if any(w in toks for w in ("weather", "temperature", "forecast")):
+            return 0.9
+        if ("how hot" in text or "how cold" in text):
+            return 0.7
+        return 0.0
+
+    def run(self, text, toks):
+        try:
+            with urllib.request.urlopen("https://wttr.in/?format=%l:+%C,+%t",
+                                        timeout=6) as r:
+                return "Weather: " + r.read().decode().strip()
+        except Exception:
+            return "I couldn't reach the weather service. Check your internet."
+
+
+JOKES_HI = [
+    "Programmer dark mode kyun pasand karte hain? Kyunki light bugs ko "
+    "aakarshit karti hai.",
+    "Maine apne computer se kaha mujhe break chahiye. Woh bola, koi baat "
+    "nahi, main so jaata hoon.",
+    "Ek UDP joke sunata, par pata nahi aap tak pahunchega ya nahi.",
+    "Computer doctor ke paas kyun gaya? Use virus ho gaya tha.",
+]
+
+
+class Fun(Skill):
+    name = "chat"
+    triggers = ("joke", "who are you", "your name", "how are you", "thank you",
+                "thanks", "hello", "hi jarvis", "hey jarvis", "good morning",
+                "good night", "i love you", "what can you do", "are you there",
+                "whats up", "how is it going",
+                # Hindi
+                "kaise ho", "tum kaun ho", "naam kya", "shukriya", "dhanyavaad",
+                "namaste", "kya kar sakte ho", "ho kya", "subah bakhair",
+                "shubh ratri", "chutkula", "joke sunao", "kya haal")
+    help = "chat — say hi, ask how it's doing, tell me a joke, who are you"
+
+    def run(self, text, toks):
+        if "joke" in text or "chutkula" in text:
+            i = random.randrange(len(JOKES))
+            return reply2(JOKES[i], JOKES_HI[i % len(JOKES_HI)])
+        if any(w in text for w in ("who are you", "your name", "tum kaun",
+                                   "naam kya")):
+            return reply2(
+                "The name's JARVIS, sir. Built by Gauransh to make your life "
+                "a little easier.",
+                "Mera naam JARVIS hai, sir. Gauransh ne banaya hai, aapki "
+                "zindagi aasaan karne ke liye.")
+        if any(w in text for w in ("how are you", "how is it going", "whats up",
+                                   "kaise ho", "kya haal", "ho kya")):
+            return reply2(
+                random.choice(("I'm doing great, thanks for asking! Ready "
+                               "whenever you are.", "All good on my end, sir. "
+                               "What can I do for you?")),
+                random.choice(("Main bilkul mast hoon, poochne ke liye "
+                               "shukriya! Bataiye kya karna hai.",
+                               "Sab badhiya, sir. Aapke liye kya karoon?")))
+        if "are you there" in text:
+            return reply2("Always here, sir.", "Hamesha yahaan hoon, sir.")
+        if "good morning" in text or "subah bakhair" in text:
+            return reply2("Good morning, sir! Hope you slept well.",
+                          "Subah bakhair, sir! Umeed hai achhi neend aayi.")
+        if "good night" in text or "shubh ratri" in text:
+            return reply2("Good night, sir. Rest well.",
+                          "Shubh ratri, sir. Aaram se soyiye.")
+        if any(w in text for w in ("thank", "shukriya", "dhanyavaad")):
+            return reply2(random.choice(("Anytime, sir.", "My pleasure.",
+                                         "That's what I'm here for.")),
+                          random.choice(("Kabhi bhi, sir.", "Mera saubhagya.",
+                                         "Isi liye to hoon.")))
+        if "what can you do" in text or "kya kar sakte" in text:
+            return reply2(
+                "Quite a lot, sir. I open apps, answer questions, control volume "
+                "and music, set timers, do maths, take notes and screenshots, "
+                "report system status, and run the holographic interface and "
+                "magic mode. Just talk to me naturally.",
+                "Bahut kuch, sir. Main apps kholta hoon, sawaalon ke jawab deta "
+                "hoon, volume aur music control karta hoon, timer lagata hoon, "
+                "hisaab karta hoon, notes aur screenshot leta hoon, system status "
+                "batata hoon, aur holographic interface aur magic mode chalata "
+                "hoon. Bas mujhse normally baat kijiye.")
+        if "love you" in text:
+            return reply2("Aw, that's kind of you, sir. The feeling's mutual.",
+                          "Aap bahut achhe hain, sir. Mujhe bhi aap pasand hain.")
+        if any(w in text for w in ("hello", "hi ", "hey", "namaste")):
+            return reply2(random.choice(("Hello, sir!", "Hey there!",
+                                         "At your service.")),
+                          random.choice(("Namaste, sir!", "Arre namaste!",
+                                         "Haazir hoon, sir.")))
+        return reply2("I'm here, sir. What do you need?",
+                      "Main yahaan hoon, sir. Kya chahiye?")
+
+
+class Hud(Skill):
+    """Open the fullscreen holographic JARVIS interface by voice."""
+    name = "hud"
+    priority = 3
+    triggers = ("interface", "hud", "holographic", "full screen", "fullscreen",
+                "dashboard", "show yourself", "display", "go full screen",
+                "open interface", "wake up")
+
+    def match(self, text, toks):
+        from core import score_phrase
+        return score_phrase(toks, self.triggers)
+
+    def run(self, text, toks):
+        self.ctx.state.open_hud = True
+        return "Bringing the interface online, sir."
+
+
+class Secret(Skill):
+    """Speak the secret word to unlock the hidden Settings panel (API key etc.).
+    The phrase is set in config.json as 'secret_word' (default below)."""
+    name = "secret"
+    priority = 5  # must win over everything
+    DEFAULT_WORD = "override protocol"
+
+    def __init__(self, ctx):
+        super().__init__(ctx)
+        from core import load_config
+        self.word = load_config().get("secret_word", self.DEFAULT_WORD).lower()
+
+    def match(self, text, toks):
+        return 1.0 if self.word in text else 0.0
+
+    def run(self, text, toks):
+        self.ctx.state.settings_unlocked = True
+        self.ctx.state.open_settings = True
+        return "Access granted. Settings unlocked, sir."
+
+
+class FaceID(Skill):
+    name = "face id"
+    triggers = ("who am i", "scan my face", "recognise me", "recognize me",
+                "do you know me", "identify me", "look at me", "mujhe pehchano",
+                "pehchano mujhe")
+
+    def run(self, text, toks):
+        face = getattr(self.ctx, "face", None)
+        if not (face and face.enabled):
+            return ("I haven't learned your face yet, sir. Run face enrollment "
+                    "to teach me.")
+        self.ctx.say("Scanning, sir.")
+        name = face.scan(seconds=3)
+        if name:
+            return f"Of course — you're {name}. Welcome, sir."
+        return "I'm afraid I don't recognise you, sir."
+
+
+class Games(Skill):
+    """Quick fun utilities — coin flip, dice, random pick — bilingual."""
+    name = "games"
+    triggers = ("flip a coin", "toss a coin", "heads or tails", "roll a dice",
+                "roll the dice", "roll a die", "pick a number", "random number",
+                "sikka uchalo", "coin uchalo", "dice phenko", "pasa phenko",
+                "number batao")
+
+    def run(self, text, toks):
+        if "coin" in text or "heads" in text or "tails" in text \
+                or "sikka" in text:
+            r = random.choice(("Heads", "Tails"))
+            rh = "Heads" if r == "Heads" else "Tails"
+            return reply2(f"It's {r}, sir.", f"{rh} aaya, sir.")
+        if "dice" in text or "die" in text or "pasa" in text:
+            n = random.randint(1, 6)
+            return reply2(f"You rolled a {n}, sir.", f"{n} aaya, sir.")
+        # random number, honour a spoken range like "between 1 and 100"
+        import re
+        nums = [int(x) for x in re.findall(r"\d+", text)]
+        lo, hi = (nums[0], nums[1]) if len(nums) >= 2 else (1, 100)
+        if lo > hi:
+            lo, hi = hi, lo
+        n = random.randint(lo, hi)
+        return reply2(f"I picked {n}, sir.", f"Maine {n} chuna, sir.")
+
+
+class SystemInfo(Skill):
+    name = "system report"
+    triggers = ("system status", "system report", "how's the system",
+                "system info", "battery", "how much battery", "cpu usage",
+                "memory usage", "status report", "diagnostics",
+                "battery kitni", "system kaisa", "kitni battery")
+
+    def run(self, text, toks):
+        try:
+            import psutil
+        except Exception:
+            return reply2("I can't read the system stats right now, sir.",
+                          "Abhi system stats nahi padh pa raha, sir.")
+        cpu = int(psutil.cpu_percent(interval=0.3))
+        ram = int(psutil.virtual_memory().percent)
+        en = [f"CPU at {cpu} percent", f"memory at {ram} percent"]
+        hi = [f"CPU {cpu} percent par", f"memory {ram} percent par"]
+        b = psutil.sensors_battery()
+        if b is not None:
+            en.append(f"battery {int(b.percent)} percent, "
+                      f"{'charging' if b.power_plugged else 'on battery'}")
+            hi.append(f"battery {int(b.percent)} percent, "
+                      f"{'charge ho rahi' if b.power_plugged else 'battery par'}")
+        return reply2("System report, sir: " + ", ".join(en) + ".",
+                      "System report, sir: " + ", ".join(hi) + ".")
+
+
+class Repeat(Skill):
+    name = "repeat"
+    triggers = ("repeat that", "say that again", "what did you say",
+                "come again", "pardon", "phir se bolo", "dobara bolo")
+
+    def run(self, text, toks):
+        self.ctx.voice.repeat()
+        return None
+
+
+class VoiceSpeed(Skill):
+    name = "voice speed"
+    triggers = ("speak faster", "talk faster", "speak slower", "talk slower",
+                "slow down", "speed up", "normal speed", "tez bolo",
+                "dheere bolo")
+
+    def run(self, text, toks):
+        from core import load_config, save_config
+        v = self.ctx.voice
+        cur = v.rate
+        if any(w in text for w in ("faster", "speed up", "tez")):
+            cur += 22
+            msg = "Speaking faster, sir."
+        elif any(w in text for w in ("slower", "slow down", "dheere")):
+            cur -= 22
+            msg = "Slowing down, sir."
+        else:
+            cur = 172
+            msg = "Back to normal speed, sir."
+        v.set_rate(cur)
+        cfg = load_config(); cfg["voice_rate"] = v.rate; save_config(cfg)
+        return msg
+
+
+class Proactivity(Skill):
+    """Turn JARVIS's self-initiated talking on/off by voice."""
+    name = "proactivity"
+    triggers = ("be quiet", "stop talking", "silence", "quiet mode",
+                "talk to me", "speak up", "be chatty", "stay quiet",
+                "don't talk", "chup raho", "baat karo")
+
+    def run(self, text, toks):
+        from core import load_config, save_config
+        cfg = load_config()
+        if any(w in text for w in ("talk to me", "speak up", "be chatty",
+                                   "baat karo")):
+            cfg["proactive"] = True
+            save_config(cfg)
+            if self.ctx.proactive:
+                self.ctx.proactive.enabled = True
+            return "Of course, sir. I'll keep you company."
+        cfg["proactive"] = False
+        save_config(cfg)
+        if self.ctx.proactive:
+            self.ctx.proactive.enabled = False
+        return "Understood, sir. I'll only speak when spoken to."
+
+
+class Language(Skill):
+    name = "language"
+    triggers = ("speak hindi", "talk in hindi", "hindi mein baat",
+                "hindi bolo", "speak english", "talk in english",
+                "english mein baat", "english bolo", "switch to hindi",
+                "switch to english")
+    help = "speak hindi / speak english — switch JARVIS's language"
+
+    def run(self, text, toks):
+        if "hindi" in text:
+            self.ctx.state.lang = "hi"
+            cfg = save_config_lang("hi")
+            # speak the confirmation in Hindi
+            self.ctx.say("Theek hai sir, ab main Hindi mein baat karunga.",
+                         lang="hi")
+            return None
+        if "english" in text:
+            self.ctx.state.lang = "en"
+            save_config_lang("en")
+            self.ctx.say("Sure, sir. I'll speak in English now.", lang="en")
+            return None
+        return None
+
+
+def save_config_lang(lang):
+    from core import load_config, save_config
+    cfg = load_config()
+    cfg["lang"] = lang
+    save_config(cfg)
+    return cfg
+
+
+class System(Skill):
+    name = "system"
+    triggers = ("lock the computer", "lock computer", "lock screen", "lock",
+                "shutdown", "shut down", "restart", "reboot", "sign out",
+                "log off")
+    help = "lock / shutdown / restart (asks to confirm)"
+
+    def run(self, text, toks):
+        if "lock" in text:
+            self.ctx.say("Locking.")
+            time.sleep(1.2)
+            ctypes.windll.user32.LockWorkStation()
+            return None
+        if "shutdown" in text or "shut down" in text:
+            self.ctx.confirm("shutdown")
+            return "Are you sure you want to shut down? Say yes to confirm."
+        if "restart" in text or "reboot" in text:
+            self.ctx.confirm("restart")
+            return "Are you sure you want to restart? Say yes to confirm."
+        return None
+
+
+def build_skills(ctx):
+    return [s(ctx) for s in (
+        Secret, Hud, Powers, OpenApp, CloseApp, WebSearch, VolumeMedia,
+        Screenshot, TypeText, Timer, Calc, Notes, QuestionLog, TimeDate,
+        Weather, Games, SystemInfo, FaceID, Repeat, VoiceSpeed, Proactivity,
+        Language, Fun, System,
+    )]
