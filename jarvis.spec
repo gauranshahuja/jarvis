@@ -15,31 +15,35 @@ HERE = os.getcwd()
 datas = []
 binaries = []
 hiddenimports = [
-    "sounddevice", "vosk", "resemblyzer", "psutil", "cv2", "faceauth",
-    "hud", "boot", "proactive", "reminders",
+    "sounddevice", "vosk", "resemblyzer", "psutil", "cv2", "faster_whisper",
     "numpy", "scipy", "scipy.special", "scipy.signal",
     "sklearn.utils._typedefs",
 ]
 
 for pkg in ("mediapipe", "vosk", "resemblyzer", "librosa", "sklearn",
-            "sounddevice", "scipy", "cv2"):
+            "sounddevice", "scipy", "cv2", "piper_tts", "onnxruntime", "faster_whisper", "ctranslate2"):
     try:
         datas += collect_data_files(pkg)
         binaries += collect_dynamic_libs(pkg)
     except Exception:
         pass
 
-# --- ship the speech models + hand model as data folders next to the exe ---
-# (paths.res() looks for them alongside JARVIS.exe first)
-for folder in ("model", "model-hi"):
+# --- ship the speech models + hand model as data folders ---
+# (PyInstaller puts them in _internal; paths.shipped() looks next to JARVIS.exe
+# first, then there)
+# assets/voices is left out on purpose: en_GB-alan-medium is not licensed for
+# commercial use, so it must not ride along in a build that gets shared. For
+# your own copy, copy assets/voices next to JARVIS.exe by hand.
+for folder in ("assets/vosk-en", "assets/vosk-hi", "assets/web", "assets/whisper-base"):
     if os.path.isdir(os.path.join(HERE, folder)):
         datas.append((folder, folder))
-for f in ("hand_landmarker.task",):
+datas.append(("jarvis/ui/web", "ui/web"))
+for f in ("config.json.example",):
     if os.path.exists(os.path.join(HERE, f)):
         datas.append((f, "."))
 
 a = Analysis(
-    ["jarvis.py"],
+    ["main.py"],
     pathex=[HERE],
     binaries=binaries,
     datas=datas,

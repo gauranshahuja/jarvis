@@ -1,0 +1,231 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>JARVIS Remote</title>
+<style>
+  :root { color-scheme: dark; --gold: #e3bd84; --text: #f5f0e8; --dim: #978d82; --line: rgba(255, 240, 220, .14); }
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  body { margin: 0; height: 100dvh; display: flex; flex-direction: column; color: var(--text);
+         background: radial-gradient(90% 55% at 50% 100%, #1d1814, #100e0c 60%, #0b0a09) fixed #0b0a09;
+         font: 400 16px/1.5 "Segoe UI Variable Display", "Segoe UI", Roboto, system-ui, sans-serif; }
+  header { padding: 22px 24px 0; display: flex; justify-content: space-between; align-items: center; min-height: 66px;
+           color: var(--dim); font-size: 14px; font-variant-numeric: tabular-nums; }
+  button { font: inherit; color: var(--text); background: none; border: 0; padding: 0; cursor: pointer; }
+  input { font: inherit; color: var(--text); background: none; border: 0; border-bottom: 1px solid var(--line);
+          border-radius: 0; height: 48px; padding: 0 2px; flex: 1; min-width: 0; }
+  input:focus { outline: none; border-color: var(--gold); }
+  input::placeholder { color: var(--dim); }
+  button:focus-visible { outline: 1.5px solid var(--gold); outline-offset: 3px; border-radius: 24px; }
+  #forget { color: var(--dim); min-height: 44px; }
+  #setup { padding: 20px 24px; display: flex; gap: 20px; }
+  #save { color: var(--gold); min-width: 48px; }
+  #log { flex: 1; overflow-y: auto; padding: 8px 24px 24px; }
+  .you { color: var(--dim); margin: 34px 0 6px; }
+  .jarvis { font-size: 25px; font-weight: 300; line-height: 1.35; margin: 0 0 8px; overflow-wrap: anywhere; text-wrap: pretty; }
+  .src { display: block; color: var(--gold); font-size: 14px; margin: 6px 0; overflow-wrap: anywhere; text-decoration: none; }
+  .err { color: #e59a82; margin: 14px 0; }
+  #view { margin: 0; padding: 0 24px 16px; }
+  #shot { width: 100%; max-height: 32vh; object-fit: contain; border-radius: 10px; display: block; }
+  #step { color: var(--dim); font-size: 14px; padding: 10px 0 0; }
+  #talk { display: grid; justify-items: center; gap: 12px; padding: 4px 0 14px; color: var(--dim); font-size: 14px; }
+  #mic { width: 84px; height: 84px; border-radius: 50%; border: 1px solid rgba(227, 189, 132, .45); color: var(--gold);
+         display: grid; place-items: center; transition: background .25s, color .25s, box-shadow .25s; }
+  #mic:active { transform: scale(.97); }
+  #mic.on { background: var(--gold); color: #17120c; box-shadow: 0 0 0 10px rgba(227, 189, 132, .12), 0 0 0 24px rgba(227, 189, 132, .05); }
+  svg { width: 26px; height: 26px; fill: none; stroke: currentColor; stroke-width: 1.3; stroke-linecap: round; stroke-linejoin: round; }
+  footer { padding: 4px 24px max(22px, env(safe-area-inset-bottom)); display: flex; gap: 10px; align-items: center; }
+  #send { width: 48px; height: 48px; display: grid; place-items: center; color: var(--dim); }
+  #send svg { width: 22px; height: 22px; }
+  [hidden] { display: none !important; }
+</style>
+</head>
+<body>
+<header>
+  <span id="spent"></span>
+  <button id="forget">Change token</button>
+</header>
+
+<div id="setup" hidden>
+  <input id="token" type="password" placeholder="Phone token from JARVIS settings" aria-label="Phone token" autocomplete="off">
+  <button id="save">Save</button>
+</div>
+
+<div id="log" role="log"></div>
+
+<figure id="view" hidden><img id="shot" alt="What JARVIS sees on the laptop"><figcaption id="step"></figcaption></figure>
+
+<div id="talk" hidden>
+  <button id="mic" aria-label="Speak"><svg viewBox="0 0 24 24"><rect x="9.2" y="3.5" width="5.6" height="11" rx="2.8"/><path d="M6 11.7a6 6 0 0 0 12 0M12 17.700v3"/></svg></button>
+  <span id="hint">Tap and speak</span>
+</div>
+<footer>
+  <input id="text" placeholder="Type a command" aria-label="Command" autocomplete="off" enterkeyhint="send">
+  <button id="send" aria-label="Send"><svg viewBox="0 0 24 24"><path d="M5 12h14M13 6l6 6-6 6"/></svg></button>
+</footer>
+
+<script>
+const $ = id => document.getElementById(id);
+const log = $("log");
+let lang = "en";
+
+function line(cls, text) {
+  const d = document.createElement("div");
+  d.className = cls;
+  d.textContent = text;          // textContent: replies are never run as HTML
+  log.appendChild(d);
+  log.scrollTop = log.scrollHeight;
+}
+
+// Replies are spoken one after another. `turn` changes when speech is cut off,
+// which drops whatever was still waiting in line.
+const player = new Audio();
+let turn = 0;
+let line_up = Promise.resolve();
+
+function speak(text) {
+  const mine = turn;
+  line_up = line_up
+    .then(() => mine === turn ? speakOne(text, mine) : null)
+    .catch(() => {});
+}
+
+function stopSpeaking() {
+  turn++;
+  player.pause();
+  if ("speechSynthesis" in window) speechSynthesis.cancel();
+}
+
+async function speakOne(text, mine) {
+  // 1) JARVIS's own voice, rendered on the laptop
+  try {
+    const r = await fetch("/speak", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "X-Jarvis-Token": token() },
+      body: JSON.stringify({ text, lang })
+    });
+    if (mine !== turn) return;
+    if (r.ok) {
+      const url = URL.createObjectURL(await r.blob());
+      try {
+        await new Promise((done, fail) => {
+          player.onended = player.onpause = done;
+          player.onerror = fail;
+          player.src = url;
+          player.play().catch(fail);
+        });
+        return;
+      } finally { URL.revokeObjectURL(url); }
+    }
+  } catch (e) { /* fall through to the phone's voice */ }
+  if (mine !== turn) return;
+  // 2) the phone's built-in voice
+  if (!("speechSynthesis" in window)) return;
+  await new Promise(done => {
+    const u = new SpeechSynthesisUtterance(text);
+    u.lang = lang === "hi" ? "hi-IN" : "en-GB";
+    u.onend = u.onerror = done;
+    speechSynthesis.speak(u);
+  });
+}
+
+function link(title, url) {
+  if (!/^https?:\/\//i.test(url)) return;
+  const a = document.createElement("a");
+  a.href = url; a.textContent = title; a.target = "_blank"; a.rel = "noopener noreferrer";
+  a.className = "src";
+  log.appendChild(a);
+  log.scrollTop = log.scrollHeight;
+}
+
+function token() { return localStorage.getItem("jarvisToken") || ""; }
+
+function showSetup() {
+  $("setup").hidden = !!token(); $("forget").hidden = !token();
+  if (!token()) $("spent").textContent = "";
+}
+
+const watchSoon = () => { clearTimeout(watcher); watch(); };
+// Spending, and what he sees while he works on the laptop's screen
+let seen = 0, pending = 0, watcher = 0, watching = false;
+async function watch() {
+  if (watching) return;
+  watching = true;
+  try {
+    if (token() && !document.hidden) {
+      const headers = { "X-Jarvis-Token": token() };
+      const r = await fetch("/ping", { headers });
+      if (r.ok) {
+        const { budget, work } = await r.json();
+        $("spent").textContent = budget.spent == null ? "" : `$${budget.spent.toFixed(2)} of $${budget.limit} this month`;
+        $("view").hidden = !work.active || !work.picture;
+        $("step").textContent = work.steps.at(-1) || "";
+        if (work.active && work.picture !== seen) {
+          const p = await fetch("/screen", { headers });
+          if (p.ok) { seen = work.picture; const old = $("shot").src; $("shot").src = URL.createObjectURL(await p.blob()); if (old) URL.revokeObjectURL(old); }
+        }
+      }
+    }
+  } catch (e) { /* the laptop is away; sending a command will say so */ }
+  watching = false;
+  watcher = setTimeout(watch, pending ? 1200 : 8000);
+}
+
+async function send(text) {
+  text = text.trim();
+  if (!text) return;
+  if (!token()) { line("err", "Enter the phone token first. It is in JARVIS settings on the laptop."); return; }
+  line("you", text);
+  pending++; setTimeout(watchSoon, 300);
+  try {
+    const r = await fetch("/command", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "X-Jarvis-Token": token() },
+      body: JSON.stringify({ text })
+    });
+    if (r.status === 401) { line("err", "That token is not right. Tap Change token and enter it again."); return; }
+    if (!r.ok) { line("err", "Bridge error " + r.status); return; }
+    const data = await r.json();
+    lang = data.lang || lang;
+    for (const reply of data.replies || []) { line("jarvis", reply); speak(reply); }
+    for (const [title, url] of data.sources || []) link(title, url);
+  } catch (e) {
+    line("err", "Cannot reach JARVIS. Is the laptop on and the bridge enabled?");
+  } finally { pending--; }
+}
+
+$("save").onclick = () => {
+  const t = $("token").value.trim();
+  if (t) { localStorage.setItem("jarvisToken", t); $("token").value = ""; showSetup(); }
+};
+$("forget").onclick = () => { localStorage.removeItem("jarvisToken"); showSetup(); };
+$("send").onclick = () => { send($("text").value); $("text").value = ""; };
+$("text").addEventListener("keydown", e => { if (e.key === "Enter") $("send").click(); });
+
+// Voice input: browsers only allow the microphone on HTTPS (or localhost).
+// Over plain http:// the mic button stays hidden - use the keyboard's own
+// dictation key instead.
+const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+if (SR && window.isSecureContext) {
+  const mic = $("mic");
+  $("talk").hidden = false;
+  const rec = new SR();
+  rec.interimResults = false;
+  rec.onresult = e => send(e.results[0][0].transcript);
+  rec.onend = () => { mic.classList.remove("on"); $("hint").textContent = "Tap and speak"; };
+  rec.onerror = e => { if (e.error !== "no-speech" && e.error !== "aborted") line("err", e.error === "not-allowed" ? "The microphone is blocked for this page. Allow it in the browser." : "Microphone problem: " + e.error); };
+  mic.onclick = () => {
+    stopSpeaking();              // talk over him and he stops
+    rec.lang = lang === "hi" ? "hi-IN" : "en-IN";
+    if (mic.classList.contains("on")) { rec.stop(); return; }
+    mic.classList.add("on"); $("hint").textContent = "Listening";
+    rec.start();
+  };
+}
+
+showSetup();
+watch();
+</script>
+</body>
+</html>

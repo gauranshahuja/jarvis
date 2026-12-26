@@ -1,0 +1,281 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>JARVIS for Windows</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="description" content="A voice assistant for Windows that understands English and Hindi, runs its speech recognition on your own PC, and can use Claude to get things done.">
+<meta property="og:title" content="JARVIS for Windows">
+<meta property="og:description" content="A voice assistant in English and Hindi. Speech stays on your PC.">
+<meta property="og:type" content="website">
+<meta name="theme-color" content="#100e0c">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<style>
+:root{color-scheme:dark;--ink:#100e0c;--raised:#1d1915;--text:#f5f0e8;--dim:#b3a89b;--line:#3a332c;--gold:#e3bd84;--mint:#9cc7bb}
+*{box-sizing:border-box;min-width:0}
+html{scroll-behavior:smooth;scroll-padding-top:24px}
+body{margin:0;background:var(--ink);color:var(--text);font:17px/1.6 "Segoe UI",system-ui,-apple-system,Roboto,sans-serif;overflow-x:clip}
+h1,h2{font-family:"Segoe UI Light","Segoe UI",system-ui,sans-serif;font-weight:300;line-height:1.1;margin:0;text-wrap:balance}
+h1{font-size:clamp(34px,4.6vw,52px)}
+h2{font-size:clamp(28px,3.4vw,40px)}
+h3{font-size:18px;font-weight:600;margin:0 0 4px}
+p{margin:0;max-width:62ch}
+a{color:var(--gold)}
+.nb{white-space:nowrap}
+code{font:15px/1.5 Consolas,ui-monospace,monospace;color:var(--gold);overflow-wrap:anywhere}
+:focus-visible{outline:2px solid var(--gold);outline-offset:4px;border-radius:4px}
+header,section,footer{padding:clamp(48px,7vw,96px) max(5vw,20px)}
+.in{max-width:1160px;margin:auto}
+nav{display:flex;flex-wrap:wrap;gap:4px 28px;align-items:center}
+nav b{font-weight:600;font-size:18px;margin-right:auto}
+nav a{color:var(--dim);text-decoration:none;padding:10px 0}
+nav a:hover{color:var(--text)}
+
+header{padding-top:18px;padding-bottom:clamp(40px,5vw,72px)}
+.hero{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.05fr);gap:clamp(24px,5vw,72px);align-items:center;margin-top:clamp(20px,3vw,40px)}
+.hero h1+p{margin-top:20px;color:var(--dim);font-size:19px}
+.go{display:flex;flex-wrap:wrap;gap:12px 24px;align-items:center;margin-top:30px}
+.btn{background:var(--gold);color:#1a1612;text-decoration:none;font-weight:600;padding:13px 24px;border-radius:999px}
+.btn:hover{background:#f0d0a0}
+.go a:last-child{padding:12px 0}
+.orb{text-align:center}
+canvas{display:block;width:min(100%,460px);aspect-ratio:1;margin:auto}
+.said{min-height:5.6em;margin:0 auto;max-width:28ch}
+.you{color:var(--dim);margin:20px auto 0}
+.he{font:300 clamp(21px,2.2vw,26px)/1.3 "Segoe UI Light","Segoe UI",system-ui,sans-serif;margin:6px auto 0}
+
+.try{padding-top:0}
+.try p{color:var(--dim);margin-bottom:16px}
+.chips{display:flex;flex-wrap:wrap;gap:10px}
+.chips button{font:inherit;color:var(--text);background:var(--raised);border:1px solid var(--line);border-radius:999px;padding:10px 18px;min-height:44px;cursor:pointer;text-align:left}
+.chips button:hover{border-color:var(--gold)}
+.chips [aria-pressed=true]{background:var(--mint);border-color:var(--mint);color:#10201c}
+
+.light{background:#e3bd84;color:#1a1612}
+.light p{color:#3b2f20}
+.two{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:clamp(28px,5vw,72px);margin-top:32px}
+.two ul{list-style:none;margin:16px 0 0;padding:0}
+.two li{padding:11px 0;border-top:1px solid #1a161233}
+.two h3{font-size:22px;font-weight:600}
+
+table{width:100%;border-collapse:collapse;margin-top:28px}
+td{padding:13px 0;border-top:1px solid var(--line);vertical-align:top}
+td:first-child{width:50%;padding-right:24px}
+td:last-child{color:var(--dim)}
+
+.safe{background:var(--raised)}
+.rules{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:30px clamp(28px,5vw,72px);margin-top:32px}
+.rules p,.note{color:var(--dim)}
+
+.get{display:grid;grid-template-columns:minmax(0,1.25fr) minmax(0,.75fr);gap:clamp(28px,6vw,88px);align-items:center}
+ol{padding-left:1.3em;margin:26px 0}
+ol li{padding:8px 0 8px 6px}
+ol li::marker{color:var(--gold);font-weight:600}
+figure{margin:0;justify-self:center;max-width:330px}
+img{display:block;width:100%;height:auto;border-radius:12px;border:1px solid var(--line)}
+figcaption{color:var(--dim);font-size:15px;margin-top:10px}
+
+footer{padding-block:36px;border-top:1px solid var(--line);color:var(--dim);font-size:15px}
+footer p+p{margin-top:6px}
+@media(max-width:760px){
+  .hero,.two,.get,.rules{grid-template-columns:minmax(0,1fr)}
+  canvas{width:min(82%,340px)}
+  nav{column-gap:20px}
+  nav b{flex-basis:100%}
+}
+@media(prefers-reduced-motion:reduce){html{scroll-behavior:auto}}
+</style>
+</head>
+<body>
+<header>
+ <div class="in">
+  <nav aria-label="Main">
+   <b>JARVIS</b>
+   <a href="#commands">Commands</a>
+   <a href="#safety">Safety</a>
+   <a href="#install">Install</a>
+   <a href="https://github.com/gauranshahuja/jarvis">GitHub</a>
+  </nav>
+  <div class="hero">
+   <div>
+    <h1>Say “Jarvis”, and your PC answers.</h1>
+    <p>A voice assistant for Windows that understands English and Hindi. It recognises your speech on your own computer, so everyday commands need no account and no cloud.</p>
+    <div class="go">
+     <a class="btn" href="#install">Install JARVIS</a>
+     <a href="https://github.com/gauranshahuja/jarvis">See the code</a>
+    </div>
+   </div>
+   <div class="orb">
+    <canvas id="orb" role="img" aria-label="JARVIS: a slowly turning sphere of golden light"></canvas>
+    <div class="said" aria-live="polite">
+     <p class="you" id="you">“Jarvis, set a timer for half an hour”</p>
+     <p class="he" id="he">Timer set for 30 minutes.</p>
+    </div>
+   </div>
+  </div>
+ </div>
+</header>
+
+<section class="try" aria-label="Example replies">
+ <div class="in">
+  <p>Pick a sentence to see what he says back.</p>
+  <div class="chips" id="chips"></div>
+ </div>
+</section>
+
+<section class="light">
+ <div class="in">
+  <h2>Useful by himself. More capable with Claude.</h2>
+  <div class="two">
+   <div>
+    <h3>On your PC</h3>
+    <p>No account or key needed.</p>
+    <ul>
+     <li>Opens apps, sets timers, takes notes, controls volume and music</li>
+     <li>Listens with Whisper and Vosk, both running locally</li>
+     <li>Speaks with a natural offline voice</li>
+     <li>Makes small talk with a language model on your PC</li>
+     <li>Learns your own phrases: “when I say movie time, turn the volume up”</li>
+    </ul>
+   </div>
+   <div>
+    <h3>With your Claude API key</h3>
+    <p>Off until you switch it on. Anthropic charges for use.</p>
+    <ul>
+     <li>Works through requests that take several steps</li>
+     <li>Searches the web and names its sources</li>
+     <li>Sees your screen, clicks and types for you</li>
+     <li>Runs commands on your other computers</li>
+     <li>Remembers what you tell him about yourself</li>
+    </ul>
+   </div>
+  </div>
+ </div>
+</section>
+
+<section id="commands">
+ <div class="in">
+  <h2>Things to say after “Jarvis”</h2>
+  <table>
+   <tr><td>“Open Chrome”, “chrome kholo”</td><td>Opens any installed app</td></tr>
+   <tr><td>“Volume up”, “agla gaana”</td><td>Controls sound and music</td></tr>
+   <tr><td>“Remind me in 10 minutes to call mom”</td><td>Reminders survive a restart</td></tr>
+   <tr><td>“Take a note buy bread”</td><td>Saves it; “read my notes” reads it back</td></tr>
+   <tr><td>“What’s the capital of Japan”</td><td>Looks it up online and reads the answer</td></tr>
+   <tr><td>“System status”</td><td>Reports processor, memory and battery</td></tr>
+   <tr><td>“Show yourself”</td><td>Opens a 3D hologram you move with your hands</td></tr>
+   <tr><td>“Speak Hindi”</td><td>Switches his replies to Hinglish</td></tr>
+  </table>
+ </div>
+</section>
+
+<section class="safe" id="safety">
+ <div class="in">
+  <h2>What he asks before doing</h2>
+  <div class="rules">
+   <div><h3>Deleting takes two yeses</h3><p>When Claude wants to run a command that deletes, he asks twice. No answer means no. A script that deletes inside itself is not recognised.</p></div>
+   <div><h3>Shutting down takes one</h3><p>So does restarting or signing out. The question expires after 30 seconds.</p></div>
+   <div><h3>Move the mouse and he stops</h3><p>While Claude works on your screen, an amber frame shows it. Take the mouse and it is yours again.</p></div>
+   <div><h3>Spending has a limit</h3><p>He checks the most a Claude request could cost before sending it, and stops at the monthly limit you set.</p></div>
+   <div><h3>What leaves your PC</h3><p>Your voice recordings do not. Looked-up questions go to DuckDuckGo and Wikipedia. With Claude on, your words, and screenshots when he uses the screen, go to Anthropic.</p></div>
+   <div><h3>What runs without asking</h3><p>With Claude on, everything else does, including commands that change settings. Switch it on only if you are comfortable with that.</p></div>
+  </div>
+ </div>
+</section>
+
+<section id="install">
+ <div class="in get">
+  <div>
+   <h2>Install it in three steps</h2>
+   <ol>
+    <li>Install <a href="https://www.python.org/downloads/windows/">Python 3.13</a>, then <a href="https://github.com/gauranshahuja/jarvis">download JARVIS from GitHub</a> and unzip it.</li>
+    <li>Double-click <code>setup.bat</code>. It downloads the speech models, the voice and the offline chat, about 2.2 GB.</li>
+    <li>Double-click <code>run.bat</code>. When the window shows <em>Say “Jarvis”</em>, he is listening.</li>
+   </ol>
+   <p class="note">You need Windows and a microphone. Short on space? Run <code class="nb">setup.bat --no-chat</code> to leave out the offline chat and save 1.8 GB.</p>
+  </div>
+  <figure>
+   <img src="window.png" width="472" height="600" alt="The JARVIS window: a golden wireframe sphere above the words Say Jarvis">
+   <figcaption>The JARVIS window, ready to listen.</figcaption>
+  </figure>
+ </div>
+</section>
+
+<footer>
+ <div class="in">
+  <p>Built by <a href="https://github.com/gauranshahuja">Gauransh Ahuja</a>.</p>
+  <p>A personal fan project, not connected with Marvel, Disney or Anthropic. The default voice is not licensed for commercial use.</p>
+ </div>
+</footer>
+
+<script>
+{
+const REPLIES=[
+ ["set a timer for half an hour","Timer set for 30 minutes."],
+ ["what is 15 percent of 2000","300."],
+ ["awaaz badhao","Volume up."],
+ ["take a note buy bread","Noted."],
+ ["speak Hindi","Theek hai sir, ab main Hindi mein baat karunga."],
+ ["shutdown","Are you sure you want to shut down? Say yes to confirm."]];
+const $=id=>document.getElementById(id),calm=matchMedia("(prefers-reduced-motion:reduce)");
+let speakUntil=0;
+REPLIES.forEach(([ask,reply],i)=>{
+ const b=document.createElement("button");
+ b.type="button";b.textContent=ask[0].toUpperCase()+ask.slice(1);b.setAttribute("aria-pressed",i===0);
+ b.onclick=()=>{
+  for(const c of $("chips").children)c.setAttribute("aria-pressed",c===b);
+  $("you").textContent="“Jarvis, "+ask+"”";$("he").textContent=reply;
+  speakUntil=performance.now()+900+reply.length*45;
+  const r=$("he").getBoundingClientRect();
+  if(r.top<0||r.bottom>innerHeight)$("orb").scrollIntoView({block:"start",behavior:calm.matches?"auto":"smooth"});
+  if(calm.matches)draw(0);
+ };
+ $("chips").append(b);
+});
+
+// the same three shells of rings that the app draws (jarvis/ui/window.py)
+const N=56,rings=[];
+for(const [radius,count,tx,tz] of [[1,13,.5,.35],[.93,11,-.75,.2],[.82,9,.15,-.95]]){
+ const cx=Math.cos(tx),sx=Math.sin(tx),cz=Math.cos(tz),sz=Math.sin(tz);
+ for(let i=0;i<count;i++){
+  const y=Math.sin(((i+.5)/count-.5)*Math.PI*.92),q=Math.sqrt(1-y*y),p=[];
+  for(let k=0;k<=N;k++){
+   const a=k/N*2*Math.PI,X=Math.cos(a)*q,Z=Math.sin(a)*q,x=X*cz-y*sz,m=X*sz+y*cz;
+   p.push([x*radius,(m*cx-Z*sx)*radius,(m*sx+Z*cx)*radius]);
+  }
+  rings.push({p,phase:(rings.length*.618)%1,laps:1+i%2});
+ }
+}
+const cv=$("orb"),g=cv.getContext("2d");
+let glow=0,seen=true,last=0;
+function draw(now){
+ const size=Math.round(cv.clientWidth*Math.min(2,devicePixelRatio||1));
+ if(!size)return;
+ if(cv.width!==size)cv.width=cv.height=size;
+ const talk=performance.now()<speakUntil;
+ glow+=((talk?1:0)-glow)*(calm.matches?1:.12);
+ const t=now/7500%1,c=Math.cos(2*Math.PI*t),s=Math.sin(2*Math.PI*t),h=size/2;
+ const r=size*.45*(1+glow*.025*Math.sin(now/90));
+ g.clearRect(0,0,size,size);g.lineWidth=Math.max(1,size/560);
+ g.strokeStyle=`rgb(${227+glow*20|0},${184+glow*38|0},${120+glow*60|0})`;
+ for(const {p,phase,laps} of rings)for(let k=0;k<N;k++){
+  const a=p[k],b=p[k+1],z=a[2]*c-a[0]*s,along=(((k/N-t*laps-phase)%1)+1)%1;
+  g.globalAlpha=Math.min(1,(.2+.13*z+.75*along**16*(.6+.4*z))*(1+glow*.7));
+  g.beginPath();g.moveTo(h+(a[0]*c+a[2]*s)*r,h-a[1]*r);g.lineTo(h+(b[0]*c+b[2]*s)*r,h-b[1]*r);g.stroke();
+ }
+ g.globalAlpha=1;
+ const f=g.createRadialGradient(h,h,0,h,h,size*(.15+glow*.05));
+ f.addColorStop(0,"#fff6e4");f.addColorStop(.12,"rgba(246,220,174,.75)");f.addColorStop(.35,"rgba(217,164,95,.22)");f.addColorStop(1,"rgba(217,164,95,0)");
+ g.fillStyle=f;g.fillRect(0,0,size,size);
+}
+function loop(now){
+ if(seen&&!calm.matches&&now-last>30){last=now;draw(now)}
+ requestAnimationFrame(loop);
+}
+const watch=new IntersectionObserver(e=>{seen=e[0].isIntersecting});watch.observe(cv);
+const fit=new ResizeObserver(()=>draw(last));fit.observe(cv);
+draw(0);requestAnimationFrame(loop);
+}
+</script>
+</body>
+</html>

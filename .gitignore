@@ -1,35 +1,38 @@
-# ---- Vosk speech models (downloaded separately, see README) ----
-model/
-model-hi/
+# Downloaded by setup.bat
+assets/
 
-# ---- Personal / biometric data (NEVER commit) ----
-voiceprint.npy
-face_model.yml
-face_samples/
-config.json
-notes.txt
-questions_log.txt
-appcache.json
+# Personal: settings, API key, memory, spending, voice and face data
+data/
+connector.json
+models/*.stl
+# the same files in the place earlier versions used
+/config.json
+/memory.json
+/spend.json
+/notes.txt
+/questions_log.txt
+/appcache.json
+/voiceprint.npy
+/face_model.yml
+/face_samples/
+/model/
+/model-hi/
+/voices/
 
-# ---- Python ----
+# Python and builds
 __pycache__/
 *.py[cod]
-*.egg-info/
 .venv/
 venv/
 env/
-
-# ---- PyInstaller build output ----
 build/
 dist/
 *.manifest
 
-# ---- Secrets / env ----
+# Secrets, editors, system
 .env
 .env.*
-
-# ---- OS / editor ----
-.DS_Store
-Thumbs.db
 .vscode/
 .idea/
+.DS_Store
+Thumbs.db

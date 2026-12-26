@@ -2,15 +2,15 @@
 
 # 🤖 J.A.R.V.I.S.
 
-### A fully-offline, movie-style voice assistant for Windows — English + Hindi, 24 skills, biometric security, hand & eye control, and Doctor-Strange-style hand magic.
+### A movie-style voice assistant for Windows — English + Hindi, offline skills, an optional Claude agent that can work on your screen, a 3D hologram you move by hand, and a phone remote.
 
 ![Python](https://img.shields.io/badge/Python-3.13-3776AB?style=flat-square&logo=python&logoColor=white)
-![Vosk](https://img.shields.io/badge/Vosk-Offline_STT-FF6F00?style=flat-square)
+![Whisper](https://img.shields.io/badge/Whisper_%2B_Vosk-Offline_STT-FF6F00?style=flat-square)
 ![OpenCV](https://img.shields.io/badge/OpenCV-Face_%26_Hand-5C3EE8?style=flat-square&logo=opencv&logoColor=white)
-![Offline](https://img.shields.io/badge/100%25-Offline-2ea44f?style=flat-square)
+![Offline](https://img.shields.io/badge/Core-Offline-2ea44f?style=flat-square)
 ![Platform](https://img.shields.io/badge/Windows-0078D6?style=flat-square&logo=windows&logoColor=white)
 
-*Speech recognition runs locally (Vosk). It talks back, shows a live arc-reactor HUD, recognizes your face, obeys only your voice, and — with an optional AI brain — answers anything.*
+*Speech recognition runs locally (Whisper and Vosk). It talks back, can recognize your face and obey only your voice, and with a Claude API key it gets things done.*
 
 </div>
 
@@ -20,44 +20,39 @@
 
 | | |
 |---|---|
-| 🗣️ **Fully offline speech** | Vosk-powered recognition — no cloud needed for the core experience |
+| 🗣️ **Fully offline speech** | A light recogniser waits for the name, then Whisper and a Hindi model write down the phrase |
+| 💬 **Talks without the internet** | A small language model on this PC chats when Claude is off or out of budget |
+| 📈 **Learns** | New phrases, corrections and small skills, which you can review and undo |
 | 🌐 **Bilingual** | Understands & replies in **English and Hindi** (native Hinglish, not translation) |
-| 🧠 **Optional AI brain** | Plug in a Claude API key for conversational answers with memory |
-| 🎬 **Holographic HUD** | Fullscreen sci-fi dashboard — 3D reactor, globe, live waveform, system gauges |
+| 🧠 **Optional Claude agent** | Works through multi-step requests, searches the web, remembers you, uses your screen |
+| 💵 **Monthly budget** | Claude calls stop before they can pass your limit (default $400) |
+| 🔮 **Hologram screen** | 3D workspace in the browser, moved with your hands; shows your `.stl` models |
+| 📱 **Phone + other PCs** | Talk to him from your phone; control your other computers |
 | 👤 **Face recognition** | Greets you by name, self-learning, fully offline (OpenCV LBPH) |
 | 🔒 **Voice lock** | Obeys *only* your enrolled voiceprint — ignores everyone else |
 | ✋ **Hand & eye control** | Your hand becomes the mouse; or drive the cursor with your head/eyes |
 | 🪄 **Hand magic** | Doctor-Strange / Iron-Man gesture spells — portals, lightning, energy balls |
-| 🛠️ **24 voice skills** | Apps, web, media, timers, maths, notes, system reports & more |
+| 🛠️ **26 voice skills** | Apps, web, media, timers, maths, notes, system reports & more |
 | 📦 **Standalone build** | One click → a portable `.exe` you can share (no Python needed) |
 
 ## 🚀 Quick Start
 
-```bash
-# 1. Install dependencies
-py -3.13 -m venv .venv
-.venv\Scripts\python.exe -m pip install -r requirements.txt
+1. Double-click **`setup.bat`**. It installs the Python packages and downloads the speech models, the voice and the hologram files (about 2.2 GB, of which 1.8 GB is the offline chat; `setup.bat --no-chat` leaves that out), and checks each one. Run it again any time; finished steps are skipped. Each PC needs its own setup: a `.venv` copied or synced from another PC does not work, and setup makes it again.
+2. Double-click **`run.bat`**.
 
-# 2. Download speech models (see table below)
+Needs Windows and Python 3.13. If setup says the Microsoft Visual C++ runtime is missing, run `winget install Microsoft.VCRedist.2015+.x64`.
 
-# 3. Run
-run.bat
-```
-
-When the reactor pulses blue, it's listening:
+When the window says *listening*:
 
 > 🎙️ *"Jarvis, open chrome"* · *"Jarvis, system status"* · *"Jarvis, magic mode"* · *"Jarvis, speak Hindi"*
 
-### Speech models (kept out of the repo — large binaries)
+Talk over him with *"Jarvis"* and he stops to listen. *"Jarvis, stop"* also cancels what he is doing.
 
-| Language | Download | Extract into |
-|----------|----------|--------------|
-| English  | [vosk-model-small-en-in-0.4](https://alphacephei.com/vosk/models/vosk-model-small-en-in-0.4.zip) (~36 MB) | `model\` |
-| Hindi    | [vosk-model-small-hi-0.22](https://alphacephei.com/vosk/models/vosk-model-small-hi-0.22.zip) (~42 MB) | `model-hi\` |
+**Voices:** the default voice, `en_GB-alan-medium`, is **not licensed for commercial use**, so it is left out of the shareable build. To use another [Piper voice](https://huggingface.co/rhasspy/piper-voices), put it in `assets\voices\` and set `"voice_model"` in `data\config.json`. Without one, the Windows voice is used.
 
 ## 🎙️ Voice Skills
 
-Fuzzy phrase matching — natural sentences work, you don't need exact words.
+A skill answers only when the whole sentence is that command, so ordinary talk never sets one off. Two commands can be joined with *and*.
 
 | Say "Jarvis, ..." | Does |
 |---|---|
@@ -70,59 +65,102 @@ Fuzzy phrase matching — natural sentences work, you don't need exact words.
 | `take a note <x>` / `read my notes` | Notes |
 | `what's the capital of japan` / any question | Looks it up, reads the answer aloud |
 | `system status` / `battery` / `diagnostics` | Spoken CPU / RAM / battery report |
+| `open the hologram` | 3D screen you move with your hands |
+| `how much have I spent` | This month's Claude cost and limit |
 | `magic mode` / `iron man` / `doctor strange` | **Fullscreen cinematic hand-magic** ✨ |
 | `hand tracking` / `virtual mouse` | Hand becomes the mouse |
 | `eye control` | Hands-free head/eye cursor |
 | `speak hindi` / `speak english` | Switch language |
 | `take a screenshot` / `type <words>` | Screenshot / dictation |
-| `lock the computer` / `shutdown` / `restart` | System (confirms first) |
+| `lock the computer` / `shutdown` / `restart` / `sign out` | System (all but lock ask first) |
 
 *…and more — see the full list in the sections below.*
 
 ## 🪄 The gesture experiences
 
-All launched by voice:
+These need the separate `hand-trackpad` folder next to this one. All launched by voice:
 
 - **"magic mode"** → a fullscreen, cinematic 3D magic window. Starts **LOCKED** — perform your secret **key spell** (default: fist → open palm → horns 🤘) to unlock. Then cast spells with real 3D depth: portals, tilted shields, **lightning between your hands**, a **3D energy ball you grow and throw**, a **force-field dome**, and **time-freeze**. Only your enrolled voice can launch it.
 - **"hand tracking"** → your hand becomes the mouse (in-air and on-surface).
 - **"eye control"** → hands-free cursor; move your head, blink to click.
 
-## 🎬 Holographic HUD
+## 🔮 Hologram screen
 
-Say **"Jarvis, show yourself"** — the whole screen becomes a sci-fi dashboard: a 3D arc reactor with live voice spectrum, a live clock, real CPU/RAM/battery gauges, a rotating 3D wireframe globe, your live voice waveform, and a scrolling comms log. Esc/F to return.
+Say **"Jarvis, show yourself"** or press *Hologram*. A sphere of light that moves with his voice, the time, and this month's Claude cost. When he works on your screen, you see it here.
+
+Press the hand button to use the webcam: pinch to grab, flick to throw, pinch with both hands to resize. The camera picture never leaves the browser. Put `.stl` files in `models\\` to look at them.
 
 ## 🔐 Security
 
-- **Voice lock** — run `enroll.bat` once; JARVIS builds a 256-number voiceprint and from then on obeys *only* your voice (in testing: owner matched 0.99, others rejected at 0.45).
-- **Face recognition** — run `enroll_face.bat`; greets you by name, self-learns over time, fully offline (OpenCV LBPH). *(Your enrolled face/voice data stays local and is git-ignored.)*
+- **Voice lock** — install it with `setup.bat --voice-lock` (large: it needs PyTorch), then run `tools\enroll.bat` once; JARVIS builds a 256-number voiceprint and from then on obeys *only* your voice (in testing: owner matched 0.99, others rejected at 0.45).
+- **Face recognition** — run `tools\enroll_face.bat`; greets you by name, self-learns over time, fully offline (OpenCV LBPH). *(Your enrolled face/voice data stays local and is git-ignored.)*
 - **Hidden settings** — the API-key panel stays invisible until you speak a secret word (*"override protocol"*).
 
 ## 🌐 English + Hindi
 
-Say **"speak Hindi"** → JARVIS switches to natural Hinglish (*"Mera naam JARVIS hai, sir"*, *"Abhi 3 baj rahe hain"*) — replies, greetings, and hourly chimes all switch. It also **understands** Hindi commands (*"awaaz badhao"*, *"chrome chalu karo"*, *"agla gaana"*) via a Hindi speech model running alongside the English one.
+Say **"speak Hindi"** → JARVIS switches to natural Hinglish (*"Mera naam JARVIS hai, sir"*, *"Abhi 3 baj rahe hain"*) — replies, greetings, and hourly chimes all switch. It also **understands** Hindi commands (*"awaaz badhao"*, *"chrome chalu karo"*, *"agla gaana"*) via a Hindi speech model that hears each phrase beside Whisper. If neither makes a command of it, Claude gets both versions.
 
-## 🧠 Optional AI brain
+## 🧠 Claude: brain, agent and budget
 
-Say **"override protocol"** to unlock Settings, paste a **Claude API key**, and JARVIS answers *any* question conversationally — with short-term memory for follow-ups (*"capital of Japan?"* → *"and its population?"*). Without a key, offline DuckDuckGo/Wikipedia answers work fine. *(The key is stored locally in `config.json`, which is git-ignored — copy `config.json.example` to start.)*
+Say **"override protocol"** to open Settings and paste a **Claude API key**. Without a key everything offline still works. *(The key is stored in `data\config.json`, which is git-ignored.)*
+
+**Agent mode** (a switch in Settings) lets Claude act instead of only answer: *"open notepad and type my shopping list"*, *"find out why my disk is full"*. He can use the voice skills, PowerShell, web search, your other computers, and the screen itself.
+
+- **On the screen** he takes screenshots, clicks and types like a person. An amber frame shows when he is doing it, and the hologram and phone page show what he sees. **Move the mouse and he stops.** Screenshots are sent to the Claude API. Only the main display is used, and programs running as administrator can't be clicked.
+- **Deleting** needs your "yes" twice. This is recognised from the command (`Remove-Item`, `rm`, `drop table`, ...), from the Delete key or Ctrl+D in Explorer, and from Claude asking before he deletes in a program. A script that deletes inside itself is not recognised. A new skill Claude wrote needs one "yes". Everything else runs without asking; the rule is `decide()` in `jarvis\mind\policy.py`.
+- **The budget** (`jarvis\mind\budget.py`): before each call, the most it could cost is added to what was spent. If that passes the monthly limit, the call is not made. One request that reaches $3 asks before it carries on. This counts JARVIS's own calls only, so set the same limit in the [Claude Console](https://platform.claude.com/spending/spend-limits) as a second lock.
+
+| `data\config.json` | Default | |
+|---|---|---|
+| `ai_model` | `claude-opus-5-6` | any model in Settings |
+| `monthly_budget_usd` | `400` | hard stop |
+| `task_budget_usd` | `3` | one request asks after this much; `0` = never |
+| `screen_control` | `true` | may use the screen in agent mode |
+| `agent_web_search` | `true` | $10 per 1,000 searches |
+| `barge_in` | `true` | saying "Jarvis" interrupts him |
+
+## 📱 Phone and other computers
+
+Switch on *Phone and other PCs can connect* in Settings and restart.
+
+- **Phone:** open the address shown in Settings and enter the phone token. Whoever has that token controls this PC. Browsers allow the microphone only on `https` pages; on the plain address, use the keyboard's dictation key. A private network such as Tailscale can give the laptop an `https` address that also works away from home.
+- **Another computer** (Windows, Linux, Mac): copy `tools\connector.py` there and run `python connector.py`. It asks for the address and the *device* token, shows every command it runs, and stops when you close it. Then: *"Jarvis, restart nginx on ubuntu"*.
+
+## 🌙 Without Claude
+
+Commands work as always. A question is looked up on the web and read out as found. For talk, a small model (Qwen 3.5) runs on this PC; it is started when needed and stopped after ten quiet minutes. It uses the 2B model when about 2.3 GB of memory is free, else the 0.8B one. It is simple company, in English only, and is never asked for facts, because it makes them up.
+
+## 📈 Learning
+
+- *"When I say movie time, turn the volume up and open Chrome"* → a new phrase.
+- *"I said system status"* right after a mishearing → he remembers the correction.
+- *"Jarvis, learn to …"* → Claude writes a small skill and asks for your "yes" before it is run or kept; the code is shown in the console. It is tried in a separate process and refused if it fails, or if it would take over an existing command. One that fails twice is switched off.
+- *"Improve yourself"* → he reviews what went wrong lately.
+
+Everything learned is in `data\learned\` as plain files. He is told never to change his own program, settings, budget or rules. That is an instruction to Claude, not a lock.
 
 ## 🧩 Architecture
 
 ```
-jarvis.py      → main app + window/UI loop
-core.py        → speech recognition, TTS, command routing
-skills.py      → all 24 voice skills (extend here)
-brain.py       → optional Claude AI integration + conversation memory
-answers.py     → offline web answers (DuckDuckGo / Wikipedia)
-hud.py         → holographic fullscreen dashboard
-boot.py        → cinematic boot sequence
-faceauth.py    → offline face recognition (OpenCV LBPH)
-voiceauth.py   → voiceprint speaker verification
-proactive.py   → self-initiated greetings / chimes
-reminders.py   → persistent timers & reminders
-appindex.py    → Start-Menu app discovery
+main.py            → start here (run.bat)
+jarvis/app.py      → makes every part and connects them
+jarvis/core.py     → shared state, voice queue, the Skill class     paths.py → where files are
+jarvis/ears/       → listen (name, phrase), words (Whisper), hindi, voicelock, face
+jarvis/voice/      → neural (offline British voice)
+jarvis/mind/       → brain (who answers), router (is it a command?), agent + claude_api (Claude),
+                     chat (offline talk), answers (web), learn, memory, policy, budget
+jarvis/skills/     → builtin (all voice skills), apps, reminders, proactive
+jarvis/hands/      → screen (sees, clicks, types), devices (other computers)
+jarvis/ui/         → window, hologram, phone, overlay, web/
+tools/             → install (setup.bat), connector (runs on other PCs), enrolment
+tests/             → checks, no key or microphone needed
+data/              → yours: settings, key, spending, memory, learned (git-ignored)
+assets/            → downloaded models (git-ignored)     models/ → your .stl files
 ```
 
-**Add your own command:** open `skills.py`, copy a `Skill` class, set its `triggers`, implement `run()`, register it in `build_skills()`. App aliases live in `appindex.py`.
+Run the checks with `.venv\Scripts\python.exe -m unittest discover -s tests -t .`
+
+**Add your own command:** open `jarvis\skills\builtin.py`, copy a `Skill` class, set its `triggers`, implement `run()`, register it in `build_skills()`, and add an example to `jarvis\mind\examples.py`.
 
 ## 📦 Standalone build
 
@@ -131,5 +169,5 @@ Double-click **`build.bat`** → `dist\JARVIS\JARVIS.exe`, a portable folder you
 ---
 
 <div align="center">
-<sub>Built by <a href="https://github.com/gauranshahuja">Gauransh Ahuja</a> · Python · Vosk · OpenCV · 100% offline</sub>
+<sub>Built by <a href="https://github.com/gauranshahuja">Gauransh Ahuja</a> · Python · Vosk · OpenCV · Claude</sub>
 </div>

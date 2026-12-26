@@ -1,5 +1,11 @@
 {
   "proactive": true,
   "voice_rate": 172,
-  "anthropic_api_key": ""
+  "anthropic_api_key": "",
+  "agent_enabled": false,
+  "screen_control": true,
+  "monthly_budget_usd": 400,
+  "task_budget_usd": 3,
+  "bridge_enabled": false,
+  "bridge_port": 8765
 }

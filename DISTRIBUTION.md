@@ -18,20 +18,17 @@ Python install needed on the target PC.
 
 ## What the app writes (stays in the folder)
 
-- `config.json` — settings + (optional) API key
-- `voiceprint.npy` — created if the user enrolls their voice
+- `data\` — settings, the optional API key, spending, memory, what he learned,
+  notes. **Never share this folder.**
 - `recordings\` — magic-mode videos
-- `notes.txt`, `questions_log.txt`, `appcache.json`
 
 These appear next to `JARVIS.exe` the first time they're needed, so the whole
 app stays portable — copy the folder, keep your data.
 
 ## Voice enrollment & magic in the packaged app
 
-- Voice lock: the app looks for `voiceprint.npy` next to the exe. To enroll on a
-  machine without Python, you can build a second small exe from
-  `enroll_voice.py` the same way, or run enrollment once from source and copy
-  the resulting `voiceprint.npy` into the `dist\JARVIS` folder.
+- Voice lock: run enrollment once from source (`tools\enroll.bat`) and copy the
+  resulting `data\voiceprint.npy` into `dist\JARVIS\data`.
 - Magic / hand-tracking / eye-control are **separate apps** in the
   `hand-trackpad` folder. Package those the same way (their own PyInstaller
   build) and place the resulting exes next to `JARVIS.exe`, or ship the

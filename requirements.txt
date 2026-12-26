@@ -1,9 +1,10 @@
 vosk>=0.3.45
+faster-whisper>=1.2
 sounddevice>=0.4
 pyttsx3>=2.90
+piper-tts>=1.9
 pillow>=10
 pynput>=1.7
-anthropic>=0.69
-resemblyzer>=0.1.4
+anthropic>=2.25
 psutil>=5.9
 opencv-contrib-python>=4.8

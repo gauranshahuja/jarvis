@@ -1,0 +1,683 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>JARVIS Hologram</title>
+<style>
+  :root { color-scheme: dark; --gold: #e3bd84; --ink: #0c0a09; --text: #f5f0e8; --dim: #978d82; --faint: #5d554d;
+          --font: "Segoe UI Variable Display", "Segoe UI", system-ui, sans-serif; }
+  * { box-sizing: border-box; }
+  body { margin: 0; height: 100vh; overflow: hidden; background: var(--ink); color: var(--text);
+         font: 400 14px/1.5 var(--font); }
+  canvas#scene { position: fixed; inset: 0; width: 100%; height: 100%; display: block; touch-action: none; }
+  .corner { position: fixed; top: 30px; color: var(--dim); font-variant-numeric: tabular-nums; pointer-events: none; }
+  #pc { left: 40px; } #links { right: 40px; text-align: right; }
+  .corner b { font-weight: 400; color: var(--text); margin-left: 6px; }
+  .corner span + span { margin-left: 24px; }
+  .corner .hot { color: #e58468; }
+  #caption { position: fixed; left: 50%; bottom: 112px; transform: translateX(-50%); width: min(720px, 88vw);
+             text-align: center; pointer-events: none; transition: opacity 1.2s; }
+  #caption.quiet { opacity: 0; }
+  #heard { color: var(--faint); min-height: 1.5em; }
+  #reply { font-size: clamp(21px, 2vw, 28px); font-weight: 300; line-height: 1.35; min-height: 1.35em;
+           overflow-wrap: anywhere; text-wrap: balance; }
+  #reply.fresh { animation: arrive .7s cubic-bezier(.2, .7, .2, 1); }
+  @keyframes arrive { from { opacity: 0; transform: translateY(6px); } }
+  #dock { position: fixed; left: 50%; bottom: 36px; transform: translateX(-50%); display: flex; align-items: center;
+          gap: 10px; transition: opacity .6s; }
+  #dock.quiet:not(:focus-within):not(:hover) { opacity: 0; }
+  #dock button, #dock select { font: inherit; color: var(--dim); background: none; border: 0; border-radius: 22px;
+          height: 44px; transition: color .2s, background .2s; }
+  #dock button { width: 44px; padding: 0; display: grid; place-items: center; cursor: pointer; }
+  #dock select { padding: 0 12px; max-width: 200px; text-overflow: ellipsis; }
+  #dock option { background: #1a1715; color: var(--text); }
+  #dock svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 1.25;
+              stroke-linecap: round; stroke-linejoin: round; }
+  #dock button:hover, #dock select:hover { color: var(--text); background: rgba(255, 245, 230, .06); }
+  #dock :focus-visible { outline: 1.5px solid var(--gold); outline-offset: 1px; }
+  #dock button[aria-pressed="true"] { color: var(--gold); }
+  #dock button:disabled { opacity: .4; }
+  #note { position: fixed; top: 72px; left: 50%; transform: translateX(-50%); color: var(--dim);
+          width: min(620px, 88vw); text-align: center; pointer-events: none; transition: opacity 1s; }
+  #note.quiet { opacity: 0; }
+  #note.warn { color: #e59a82; }
+  .cursor { position: fixed; width: 26px; height: 26px; margin: -13px 0 0 -13px; border-radius: 50%;
+            border: 1.25px solid var(--gold); pointer-events: none;
+            transition: left .07s linear, top .07s linear, transform .15s, background .15s; }
+  .cursor.pinch { background: var(--gold); transform: scale(.4); }
+  @media (max-width: 720px) { .corner { top: 18px; font-size: 12px; } #pc { left: 18px; } #links { right: 18px; } .corner span + span { margin-left: 12px; } }
+  [hidden] { display: none !important; }
+  @media (prefers-reduced-motion: reduce) { #reply.fresh { animation: none; } }
+</style>
+<script type="importmap">{ "imports": { "three": "/vendor/three/three.module.js" } }</script>
+</head>
+<body>
+<canvas id="scene" aria-label="3D hologram workspace"></canvas>
+<div id="pc" class="corner"></div>
+<div id="links" class="corner"></div>
+<div id="note" role="status">Starting…</div>
+<div id="caption"><div id="heard"></div><div id="reply"></div></div>
+<div id="dock">
+  <button id="hands" aria-pressed="false" title="Use my hands" aria-label="Use my hands"><svg viewBox="0 0 24 24"><path d="M8 12V5.5a1.5 1.5 0 0 1 3 0V11m0-.5v-6a1.5 1.5 0 0 1 3 0V11m0-4.5a1.5 1.5 0 0 1 3 0V12m0-2.5a1.5 1.5 0 0 1 3 0V15a6 6 0 0 1-6 6h-1.6a6 6 0 0 1-4.7-2.3L4.4 14.500a1.500 1.500 0 0 1 2.300-1.900L8 14"/></svg></button>
+  <select id="model" aria-label="Model to show" hidden><option value="">JARVIS core</option></select>
+  <button id="home" title="Put everything back" aria-label="Put everything back"><svg viewBox="0 0 24 24"><path d="M4 12a8 8 0 1 0 2.500-5.800M4 4v4.500h4.500"/></svg></button>
+  <button id="full" title="Full screen" aria-label="Full screen"><svg viewBox="0 0 24 24"><path d="M9 4H4v5M15 4h5v5M9 20H4v-5M15 20h5v-5"/></svg></button>
+</div>
+<div class="cursor" id="c0" hidden></div>
+<div class="cursor" id="c1" hidden></div>
+<video id="cam" playsinline muted hidden></video>
+
+<script type="module">
+import * as THREE from "three";
+
+const $ = id => document.getElementById(id);
+let quiet = 0, lastWord = performance.now(), lastTouch = performance.now();
+addEventListener("pointermove", () => { lastTouch = performance.now(); });
+addEventListener("keydown", () => { lastTouch = performance.now(); });
+const note = (text, warn) => {                         // tips fade away, problems stay
+  $("note").textContent = text; $("note").className = warn ? "warn" : ""; clearTimeout(quiet);
+  if (!warn) quiet = setTimeout(() => $("note").classList.add("quiet"), 6000);
+};
+const calm = matchMedia("(prefers-reduced-motion: reduce)").matches;
+const HELP = "Drag to move and turn. Scroll to resize.";
+const HAND_HELP = "Pinch to grab, flick to throw. Pinch with both hands to resize.";
+
+// ---------------------------------------------------------------- scene
+const renderer = new THREE.WebGLRenderer({ canvas: $("scene"), antialias: true, powerPreference: "high-performance" });
+let ratio = Math.min(devicePixelRatio, 2);
+const scene = new THREE.Scene();
+// Colours: JARVIS is amber in the films (measured from stills, hue 23 to 28
+// degrees) and the room around him is warm and dark. Blue there is Ultron.
+function radial(size, stops) {
+  const c = document.createElement("canvas"); c.width = c.height = size;
+  const g = c.getContext("2d"), f = g.createRadialGradient(size / 2, size * .47, 0, size / 2, size * .47, size * .72);
+  stops.forEach(([at, colour]) => f.addColorStop(at, colour));
+  g.fillStyle = f; g.fillRect(0, 0, size, size);
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; return t;
+}
+scene.background = radial(1024, [[0, "#1a1613"], [.4, "#110e0c"], [1, "#090807"]]);
+const camera = new THREE.PerspectiveCamera(45, 1, 0.1, 60);
+camera.position.set(0, 0.5, 8);
+camera.lookAt(0, 0, 0);
+
+const IDLE = new THREE.Color(0xd9a45f), SPEAK = new THREE.Color(0xf6dcae);
+const glow = { value: IDLE.clone() }, clock = { value: 0 }, voice = { value: 0 };
+
+// See-through shell: bright at the edges, thin scan lines, no post-processing,
+// so that it stays smooth on built-in laptop graphics.
+function shell(strength = 1) {
+  return new THREE.ShaderMaterial({
+    uniforms: { glow, clock, strength: { value: strength } },
+    transparent: true, depthWrite: false, side: THREE.DoubleSide, blending: THREE.AdditiveBlending,
+    vertexShader: `varying vec3 vN; varying vec3 vV; varying float vY;
+      void main(){ vec4 p = modelViewMatrix * vec4(position,1.); vN = normalMatrix * normal; vV = -p.xyz;
+        vY = (modelMatrix * vec4(position,1.)).y; gl_Position = projectionMatrix * p; }`,
+    fragmentShader: `uniform vec3 glow; uniform float clock, strength; varying vec3 vN; varying vec3 vV; varying float vY;
+      void main(){ float edge = pow(1. - abs(dot(normalize(vN), normalize(vV))), 2.2);
+        float lines = .82 + .18 * sin(vY * 70. - clock * 2.);
+        float sweep = smoothstep(.12, 0., abs(fract(vY * .16 - clock * .08) - .5));
+        gl_FragColor = vec4(glow * (.014 + edge * .6 + sweep * .035) * lines * strength, 1.);
+        #include <colorspace_fragment>
+      }`
+  });
+}
+const edgeMaterial = new THREE.LineBasicMaterial({ transparent: true, opacity: .55, blending: THREE.AdditiveBlending, depthWrite: false });
+
+const items = [];      // everything that can be grabbed
+function add(object, radius, x, y, z) {
+  object.position.set(x, y, z);
+  Object.assign(object.userData, { home: new THREE.Vector3(x, y, z), radius, velocity: new THREE.Vector3(),
+                                   spin: 0, held: false, away: 0 });
+  scene.add(object); items.push(object); return object;
+}
+
+// ---- the centre piece: threads of light that carry his voice
+const centre = add(new THREE.Group(), 1.5, 0, 0.1, 0);
+const core = new THREE.Group();
+const flow = { uniforms: { glow, clock, voice }, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending };
+{
+  const rand = (seed => () => (seed = (seed * 16807) % 2147483647) / 2147483647)(7);
+  // Orbits: three tilted sets of fine rings, with a glint of light travelling
+  // round each one. Where the sets cross they weave into a sphere.
+  const pos = [], along = [], seed = [], steps = 128;
+  for (const [radius, rings, tiltX, tiltZ] of [[1.1, 30, .5, .35], [1.02, 26, -.75, .2], [.9, 22, .15, -.95]]) {
+    const turn = new THREE.Matrix4().makeRotationFromEuler(new THREE.Euler(tiltX, 0, tiltZ)), v = new THREE.Vector3();
+    for (let i = 0; i < rings; i++) {
+      const y = Math.sin(((i + .5) / rings - .5) * Math.PI * .94), rr = Math.sqrt(1 - y * y), s = rand(); let last = null;
+      for (let k = 0; k <= steps; k++) {
+        const a = k / steps * Math.PI * 2;
+        v.set(Math.cos(a) * rr, y, Math.sin(a) * rr).multiplyScalar(radius).applyMatrix4(turn);
+        const p = [v.x, v.y, v.z];
+        if (last) { pos.push(...last, ...p); along.push((k - 1) / steps, k / steps); seed.push(s, s); }
+        last = p;
+      }
+    }
+  }
+  const lines = new THREE.BufferGeometry();
+  lines.setAttribute("position", new THREE.Float32BufferAttribute(pos, 3));
+  lines.setAttribute("along", new THREE.Float32BufferAttribute(along, 1));
+  lines.setAttribute("seed", new THREE.Float32BufferAttribute(seed, 1));
+  core.add(new THREE.LineSegments(lines, new THREE.ShaderMaterial({ ...flow,
+    vertexShader: `attribute float along, seed; uniform float clock, voice; varying float vA, vHot;
+      void main(){ vec3 n = normalize(position); float r = length(position);
+        float w = sin(n.y*4. + clock*.8) * cos(n.x*3. - clock*.6 + r*3.);
+        vec3 q = position * (1. + w * (.03 + voice * .34 * r)); vec4 p = modelViewMatrix * vec4(q, 1.);
+        float run = fract(along - clock * (.035 + seed * .05) - seed * 7.);
+        vHot = pow(run, 14.);
+        vA = (.07 + vHot * (.7 + voice * 1.6) + voice * .12) * mix(.4, 1.15, smoothstep(8.9, 6.7, -p.z));
+        gl_Position = projectionMatrix * p; }`,
+    fragmentShader: `uniform vec3 glow; varying float vA, vHot;
+      void main(){ gl_FragColor = vec4(mix(glow, vec3(1., .93, .8), vHot) * vA, 1.);
+        #include <colorspace_fragment>
+      }` })));
+  // Dust: a few hundred sparks, unevenly spread
+  const dust = [], ds = [];
+  for (let i = 0; i < 160; i++) {
+    const y = rand() * 2 - 1, a = rand() * Math.PI * 2, q = Math.sqrt(1 - y * y), rr = .95 + Math.pow(rand(), 3) * .9;
+    dust.push(Math.cos(a) * q * rr, y * rr, Math.sin(a) * q * rr); ds.push(rand());
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute("position", new THREE.Float32BufferAttribute(dust, 3)); g.setAttribute("seed", new THREE.Float32BufferAttribute(ds, 1));
+  core.add(new THREE.Points(g, new THREE.ShaderMaterial({ ...flow,
+    vertexShader: `attribute float seed; uniform float clock, voice; varying float vA;
+      void main(){ float a = clock * (.05 + seed * .12); mat2 m = mat2(cos(a), sin(a), -sin(a), cos(a));
+        vec3 q = position * (1. + voice * .25 * seed); q.xz = m * q.xz; vec4 p = modelViewMatrix * vec4(q, 1.);
+        vA = (.25 + .75 * seed) * (.55 + .45 * sin(clock * (1. + seed * 2.) + seed * 40.));
+        gl_PointSize = (1.2 + seed * seed * 2.) * 8. / -p.z; gl_Position = projectionMatrix * p; }`,
+    fragmentShader: `uniform vec3 glow; varying float vA;
+      void main(){ float d = length(gl_PointCoord - .5); if (d > .5) discard;
+        gl_FragColor = vec4(mix(glow, vec3(1., .88, .66), .4) * vA * (1. - d * 2.), 1.);
+        #include <colorspace_fragment>
+      }` })));
+  // Voice ring: fine bars around the ball that rise and fall as he speaks
+  const bars = 360, bp = [], tip = [], bs = [];
+  for (let i = 0; i < bars; i++) {
+    const a = i / bars * Math.PI * 2, x = Math.cos(a), y = Math.sin(a);
+    bp.push(x, y, 0, x, y, 0); tip.push(0, 1); bs.push(i / bars, i / bars);
+  }
+  const rg = new THREE.BufferGeometry();
+  rg.setAttribute("position", new THREE.Float32BufferAttribute(bp, 3));
+  rg.setAttribute("tip", new THREE.Float32BufferAttribute(tip, 1)); rg.setAttribute("seed", new THREE.Float32BufferAttribute(bs, 1));
+  const ring = new THREE.LineSegments(rg, new THREE.ShaderMaterial({ ...flow,
+    vertexShader: `attribute float tip, seed; uniform float clock, voice; varying float vA;
+      void main(){ float a = seed * 6.2832; float v = abs(sin(a*9. + clock*5.) * sin(a*5. - clock*3.3) * sin(a*2. + clock));
+        float len = .012 + v * voice * .62; vec4 p = modelViewMatrix * vec4(position * (1.42 + tip * len), 1.);
+        vA = (mix(.3, .04, tip) + v) * smoothstep(.0, .22, voice); gl_Position = projectionMatrix * p; }`,
+    fragmentShader: `uniform vec3 glow; varying float vA; void main(){ gl_FragColor = vec4(glow * vA, 1.);
+        #include <colorspace_fragment>
+      }` }));
+  ring.userData.faceCamera = true; core.add(ring); core.userData.ring = ring;
+  const heart = new THREE.Sprite(new THREE.SpriteMaterial({ map: radial(256, [[0, "#fff1d8"], [.025, "#e6b676"], [.12, "#4b3219"], [.34, "#140d07"], [.6, "#000000"], [1, "#000000"]]),
+    blending: THREE.AdditiveBlending, depthWrite: false }));
+  core.add(heart); core.userData.heart = heart;
+}
+centre.add(core);
+
+// ---- panels: sheets of curved smoked glass
+const FONT = '"Segoe UI Variable Display", "Segoe UI", system-ui, sans-serif';
+const PX = 360;                                          // canvas pixels for one unit of glass
+class Sheet {
+  constructor(title, w, h, x, y, z, glass = false) {
+    this.title = title; this.glass = glass; this.w = w * PX; this.h = h * PX;
+    this.canvas = document.createElement("canvas"); this.canvas.width = this.w; this.canvas.height = this.h;
+    this.texture = new THREE.CanvasTexture(this.canvas); this.texture.colorSpace = THREE.SRGBColorSpace;
+    this.texture.anisotropy = renderer.capabilities.getMaxAnisotropy();
+    const g = new THREE.PlaneGeometry(w, h, 24, 1), p = g.attributes.position, R = 4.2;
+    for (let i = 0; i < p.count; i++) { const a = p.getX(i) / R; p.setXYZ(i, Math.sin(a) * R, p.getY(i), R - Math.cos(a) * R); }
+    this.mesh = new THREE.Mesh(g, new THREE.MeshBasicMaterial({ map: this.texture, transparent: true, side: THREE.DoubleSide, depthWrite: false }));
+    this.mesh.rotation.y = -Math.atan2(x, 7.2);
+    add(this.mesh, Math.max(w, h) * .5, x, y, z);
+  }
+  // paint(g, w, h, accent) runs again only when `key` or the accent colour changes
+  draw(key, paint) {
+    const accent = "#" + (state.speaking ? SPEAK : IDLE).getHexString();   // not the blend: that would repaint every frame
+    if (this.key === key + accent) return;
+    this.key = key + accent;
+    const g = this.canvas.getContext("2d"), { w, h } = this;
+    g.clearRect(0, 0, w, h);
+    if (this.glass) {
+      g.beginPath(); g.roundRect(2, 2, w - 4, h - 4, 30);
+      g.fillStyle = "rgba(24,21,19,.82)"; g.fill();
+      g.strokeStyle = "rgba(255,240,220,.11)"; g.lineWidth = 1.5; g.stroke();
+    }
+    g.textBaseline = "alphabetic";
+    if (this.title) Sheet.text(g, this.title, 38, 60, 24, DIM, 400);
+    paint(g, w, h, accent);
+    this.texture.needsUpdate = true;
+  }
+  static text(g, text, x, y, size, colour, weight = 300, max) {
+    g.font = `${weight} ${size}px ${FONT}`; g.fillStyle = colour;
+    if (max && g.measureText(text).width > max) {        // shorten with an ellipsis, never squash
+      while (text.length > 1 && g.measureText(text + "…").width > max) text = text.slice(0, -1);
+      text += "…";
+    }
+    g.fillText(text, x, y); return x + g.measureText(text).width;
+  }
+}
+const TEXT = "#f5f0e8", DIM = "#978d82";
+const timeSheet = new Sheet("", 2.6, 1.25, -3.1, .05, 0);
+const budgetSheet = new Sheet("", 2.6, 1.25, 3.1, .05, 0);
+const modelSheet = new Sheet("", 2.4, .6, 0, -1.62, 1.1);
+const workSheet = new Sheet("", 3.5, 2.2, 0, -.05, 1.1, true);
+modelSheet.mesh.visible = workSheet.mesh.visible = false;
+
+function drawTime(status) {
+  const d = new Date(), parts = d.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" }).split(/\s/);
+  const date = d.toLocaleDateString([], { weekday: "long", day: "numeric", month: "long" });
+  timeSheet.draw(parts + date + status, (g, w, h, accent) => {
+    const end = Sheet.text(g, parts[0], 20, 190, 168, TEXT, 200);
+    if (parts[1]) Sheet.text(g, parts[1].toLowerCase(), end + 14, 190, 42, DIM, 400);
+    Sheet.text(g, date, 28, 258, 31, DIM, 400);
+    if (status) Sheet.text(g, status, 28, 312, 31, accent, 400);
+  });
+}
+function right(g, w, runs, y) {                          // several pieces of type, set flush right
+  let x = w - 24;
+  for (const [text, size, colour, weight, gap = 0] of [...runs].reverse()) {
+    g.font = `${weight} ${size}px ${FONT}`; x -= g.measureText(text).width;
+    Sheet.text(g, text, x, y, size, colour, weight); x -= gap;
+  }
+}
+function drawBudget({ spent, limit }) {
+  budgetSheet.draw(spent + "/" + limit, (g, w, h, accent) => {
+    if (spent == null) { right(g, w, [["Record unreadable", 52, TEXT, 300]], 190); right(g, w, [["No Claude calls until spend.json is fixed", 28, "#e59a82", 400]], 258); return; }
+    const share = limit ? Math.min(1, spent / limit) : 1, [whole, cents] = spent.toFixed(2).split(".");
+    right(g, w, [["$", 60, DIM, 400], [whole, 168, TEXT, 200, 10], ["." + cents, 60, DIM, 400, 4]], 190);
+    right(g, w, [[share >= 1 ? `Limit of $${limit} reached` : `of $${limit} this month`, 31, share >= .95 ? "#e59a82" : DIM, 400]], 258);
+    const long = w * .52, x = w - 24 - long;
+    g.fillStyle = "rgba(255,240,220,.14)"; g.fillRect(x, 300, long, 2);
+    g.fillStyle = share >= .95 ? "#e58468" : accent; g.fillRect(x, 299, Math.max(4, long * share), 4);
+  });
+}
+
+// What he sees while he uses the screen, with a ring where he last clicked
+const view = new Image(); let viewed = 0, viewReady = 0;
+view.onload = () => { viewReady = viewed; };
+function drawWork({ steps, picture, mark }) {
+  if (picture && picture !== viewed) { viewed = picture; view.src = "/screen.jpg?" + picture; }
+  workSheet.draw(JSON.stringify([steps, viewReady, mark]), (g, w, h, accent) => {
+    const x = 24, y = 24, ww = w - 48, hh = h - 118;
+    g.save(); g.beginPath(); g.roundRect(x, y, ww, hh, 16); g.clip();
+    g.fillStyle = "#0c0a09"; g.fillRect(x, y, ww, hh);
+    if (viewReady) {
+      const k = Math.min(ww / view.width, hh / view.height), iw = view.width * k, ih = view.height * k, ix = x + (ww - iw) / 2, iy = y + (hh - ih) / 2;
+      g.drawImage(view, ix, iy, iw, ih);
+      if (mark) {
+        const cx = ix + mark[0] * iw, cy = iy + mark[1] * ih;
+        g.strokeStyle = accent; g.lineWidth = 4; g.beginPath(); g.arc(cx, cy, 22, 0, 7); g.stroke();
+        g.fillStyle = accent; g.beginPath(); g.arc(cx, cy, 6, 0, 7); g.fill();
+      }
+    }
+    g.restore();
+    const end = Sheet.text(g, steps.at(-1) ?? "Starting", 34, h - 36, 36, TEXT, 300, ww * .5);
+    const hint = "Move the mouse to take over"; g.font = `400 27px ${FONT}`;
+    const hx = w - 34 - g.measureText(hint).width; if (hx > end + 40) Sheet.text(g, hint, hx, h - 36, 27, DIM, 400);
+  });
+}
+function drawModel({ name, size }) {
+  modelSheet.draw(name + size, (g, w) => {
+    const middle = (text, y, px, colour, weight) => { g.font = `${weight} ${px}px ${FONT}`; Sheet.text(g, text, Math.max(20, (w - g.measureText(text).width) / 2), y, px, colour, weight, w - 40); };
+    middle(name, 96, 56, TEXT, 300);
+    if (size) middle(size.map(v => v.toFixed(1)).join(" × ") + " mm", 158, 32, DIM, 400);
+  });
+}
+
+// ---------------------------------------------------------------- models (.stl)
+function parseSTL(buffer) {
+  const view = new DataView(buffer), count = buffer.byteLength >= 84 ? view.getUint32(80, true) : 0;
+  let points;
+  if (count && buffer.byteLength === 84 + count * 50) {
+    points = new Float32Array(count * 9);
+    for (let i = 0; i < count; i++)
+      for (let k = 0; k < 9; k++) points[i * 9 + k] = view.getFloat32(84 + i * 50 + 12 + k * 4, true);
+  } else {
+    const numbers = [];
+    for (const m of new TextDecoder().decode(buffer).matchAll(/vertex\s+(\S+)\s+(\S+)\s+(\S+)/g)) numbers.push(+m[1], +m[2], +m[3]);
+    points = new Float32Array(numbers);
+  }
+  if (!points.length || points.length % 9 || points.some(Number.isNaN)) throw new Error("not a readable STL file");
+  return points;
+}
+
+let shown = null, shownInfo = { name: "JARVIS core" }, asked = 0;
+async function showModel(name) {
+  const mine = ++asked;
+  let next = null, info = { name: "JARVIS core" };
+  if (name) {
+    try {
+      const r = await fetch("/models/" + encodeURIComponent(name));
+      if (!r.ok) throw new Error("file not found");
+      const g = new THREE.BufferGeometry();
+      g.setAttribute("position", new THREE.BufferAttribute(parseSTL(await r.arrayBuffer()), 3));
+      g.computeVertexNormals(); g.computeBoundingBox();
+      const size = g.boundingBox.getSize(new THREE.Vector3()), mid = g.boundingBox.getCenter(new THREE.Vector3());
+      g.translate(-mid.x, -mid.y, -mid.z); g.rotateX(-Math.PI / 2);         // printers use Z as up
+      next = new THREE.Group();
+      next.add(new THREE.Mesh(g, shell()), new THREE.LineSegments(new THREE.EdgesGeometry(g, 25), edgeMaterial));
+      next.scale.setScalar(2.6 / Math.max(size.x, size.y, size.z, 1e-6));
+      info = { name: name.replace(/\.stl$/i, ""), size: size.toArray() };
+    } catch (e) { note(`Could not open ${name}: ${e.message}`, true); $("model").value = ""; }
+  }
+  if (mine !== asked) return;                     // a newer choice won
+  if (shown) { centre.remove(shown); shown.children.forEach(o => o.geometry.dispose()); }
+  shown = next; shownInfo = info; core.visible = !next;
+  if (next) centre.add(next);
+  centre.rotation.set(0, 0, 0); centre.scale.setScalar(1);
+}
+$("model").onchange = e => showModel(e.target.value);
+
+// ---------------------------------------------------------------- moving things
+// The mouse and the hands both end up here. x and y run from -1 to 1.
+const spare = new THREE.Quaternion();
+let away = 0;
+const ray = new THREE.Raycaster(), plane = new THREE.Plane(), hit = new THREE.Vector3(), front = new THREE.Vector3();
+function onPlane(x, y, z) {
+  camera.getWorldDirection(front);
+  plane.setFromNormalAndCoplanarPoint(front, new THREE.Vector3(0, 0, z));
+  ray.setFromCamera({ x, y }, camera);
+  return ray.ray.intersectPlane(plane, hit) ? hit.clone() : null;
+}
+function under(x, y) {
+  ray.setFromCamera({ x, y }, camera);
+  let best = null, near = Infinity;
+  for (const o of items) {
+    const reach = o.userData.radius * o.scale.x, d = ray.ray.distanceToPoint(o.position);
+    if (o.visible && !o.userData.held && !o.userData.away && d < reach && d / reach < near) { near = d / reach; best = o; }
+  }
+  return best;
+}
+class Grip {
+  start(x, y) {
+    this.x = x; this.y = y; this.trail = [];
+    this.item = under(x, y);
+    if (this.item) {
+      this.item.userData.held = true; this.item.userData.velocity.set(0, 0, 0);
+      const p = onPlane(x, y, this.item.position.z);
+      this.offset = p ? this.item.position.clone().sub(p) : new THREE.Vector3();
+    }
+  }
+  move(x, y, now) {
+    if (this.item) {
+      const p = onPlane(x, y, this.item.position.z);
+      if (p) this.item.userData.target = p.add(this.offset);   // the frame loop glides there
+      this.trail.push({ t: now, p: (this.item.userData.target ?? this.item.position).clone() });
+      while (this.trail.length > 2 && now - this.trail[0].t > 200) this.trail.shift();
+    } else {
+      centre.rotation.y += (x - this.x) * 2.6; centre.rotation.x -= (y - this.y) * 1.8;
+    }
+    this.x = x; this.y = y;
+  }
+  end(now, thrown = true) {
+    const o = this.item; this.item = null;
+    if (!o) return;
+    o.userData.held = false; if (o.userData.target) o.position.copy(o.userData.target); o.userData.target = null;
+    const a = this.trail[0], b = this.trail.at(-1);
+    if (!thrown || !a || b.t - a.t < 20 || now - b.t > 180) return;
+    const v = b.p.clone().sub(a.p).divideScalar((b.t - a.t) / 1000);
+    if (v.length() > 7) { o.userData.velocity.copy(v); o.userData.spin = v.x * .8; o.userData.away = now; }
+  }
+}
+const resize = f => centre.scale.setScalar(THREE.MathUtils.clamp(centre.scale.x * f, .3, 3));
+function allHome() {
+  for (const o of items) { o.userData.away = 0; o.userData.velocity.set(0, 0, 0); o.userData.returning = true; }
+  centre.scale.setScalar(1); centre.rotation.set(0, 0, 0);
+}
+$("home").onclick = allHome;
+
+const pointer = { x: 0, y: 0 };
+addEventListener("pointermove", e => { [pointer.x, pointer.y] = at(e); });
+const mouse = new Grip(), canvas = $("scene");
+const at = e => [e.clientX / innerWidth * 2 - 1, 1 - e.clientY / innerHeight * 2];
+canvas.addEventListener("pointerdown", e => { canvas.setPointerCapture(e.pointerId); mouse.on = true; mouse.start(...at(e)); });
+canvas.addEventListener("pointermove", e => { if (mouse.on) mouse.move(...at(e), performance.now()); });
+for (const end of ["pointerup", "pointercancel"])
+  canvas.addEventListener(end, () => { if (mouse.on) { mouse.on = false; mouse.end(performance.now()); } });
+canvas.addEventListener("wheel", e => { e.preventDefault(); resize(Math.exp(-e.deltaY * .001)); }, { passive: false });
+$("full").onclick = () => document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen();
+
+// ---------------------------------------------------------------- hands
+// feed() takes what the tracker saw: one list of 21 points per hand.
+const hands = [new Grip(), new Grip()];
+hands.forEach((h, i) => Object.assign(h, { seen: false, pinched: false, px: 0, py: 0, dot: $("c" + i) }));
+let pair = null;
+function readHand(points) {
+  const d = (a, b) => Math.hypot(a.x - b.x, (a.y - b.y) * innerHeight / innerWidth);
+  const size = d(points[0], points[9]) || 1e-6;
+  return { x: 1 - (points[4].x + points[8].x), y: 1 - (points[4].y + points[8].y),   // mirrored, like a mirror
+           pinch: d(points[4], points[8]) / size };
+}
+function feed(list, now) {
+  const found = list.slice(0, 2).map(readHand), order = [null, null];
+  // keep each cursor on the hand it was already following
+  if (found.length === 2) {
+    const cost = (h, f) => h.seen ? Math.hypot(h.px - f.x, h.py - f.y) : 0;
+    const keep = cost(hands[0], found[0]) + cost(hands[1], found[1]), swap = cost(hands[0], found[1]) + cost(hands[1], found[0]);
+    order[0] = found[keep <= swap ? 0 : 1]; order[1] = found[keep <= swap ? 1 : 0];
+  } else if (found.length === 1) {
+    const f = found[0], near = h => h.seen ? Math.hypot(h.px - f.x, h.py - f.y) : 9;
+    order[near(hands[0]) <= near(hands[1]) ? 0 : 1] = f;
+  }
+  hands.forEach((h, i) => {
+    const f = order[i];
+    if (!f) {
+      if (h.pinched && now - h.last < 400) return;        // a dropped frame is not a release
+      if (h.pinched) { h.pinched = false; h.end(now, false); }
+      h.seen = false; h.dot.hidden = true; return;
+    }
+    const k = h.seen ? .55 : 1;
+    h.px += (f.x - h.px) * k; h.py += (f.y - h.py) * k; h.seen = true; h.last = now;
+    const was = h.pinched;
+    h.pinched = f.pinch < (was ? .42 : .28);              // two limits, so it does not flicker
+    if (h.pinched && !was && !pair) h.start(h.px, h.py);
+    if (!h.pinched && was) h.end(now);
+    h.dot.hidden = false; h.dot.classList.toggle("pinch", h.pinched);
+    h.dot.style.left = (h.px + 1) / 2 * 100 + "%"; h.dot.style.top = (1 - h.py) / 2 * 100 + "%";
+  });
+  const [a, b] = hands;
+  if (a.pinched && b.pinched) {
+    const now2 = { d: Math.hypot(a.px - b.px, a.py - b.py), r: Math.atan2(b.py - a.py, b.px - a.px), x: (a.px + b.px) / 2 };
+    if (!pair) { a.end(now, false); b.end(now, false); }
+    else {
+      resize(THREE.MathUtils.clamp(now2.d / (pair.d || 1e-6), .8, 1.25));
+      let turn = now2.r - pair.r; if (turn > Math.PI) turn -= 2 * Math.PI; if (turn < -Math.PI) turn += 2 * Math.PI;
+      centre.rotation.z += turn; centre.rotation.y += (now2.x - pair.x) * 2.6;
+    }
+    pair = now2;
+  } else {
+    if (pair) hands.forEach(h => { if (h.pinched) h.start(h.px, h.py); });
+    pair = null;
+    hands.forEach(h => { if (h.pinched) h.move(h.px, h.py, now); });
+  }
+}
+
+// The tracker runs in hands.js on its own thread; one picture is in flight at a time.
+let tracker = null, tracking = false, busy = false, lastFrame = -1;
+function loadTracker(delegate = "GPU") {
+  return new Promise((done, fail) => {
+    const worker = new Worker("/hands.js", { type: "module" });
+    worker.onerror = e => { worker.terminate(); fail(new Error(e.message || "the tracker could not be loaded")); };
+    worker.onmessage = ({ data }) => {
+      if (data.error) { worker.terminate(); fail(new Error(data.error)); return; }
+      worker.onmessage = ({ data }) => {
+        busy = false;
+        if (data.error) { tracker = null; worker.terminate(); if (tracking) { handsOff(); note("Hand tracking stopped: " + data.error, true); } return; }
+        perf.handMs = Math.round(data.ms);
+        if (tracking) feed(data.hands, performance.now());
+      };
+      done(worker);
+    };
+    worker.postMessage({ start: delegate });
+  });
+}
+async function look() {
+  const cam = $("cam");
+  if (busy || cam.readyState < 2 || cam.currentTime === lastFrame) return;
+  busy = true; lastFrame = cam.currentTime;
+  try {
+    const picture = await createImageBitmap(cam);
+    tracker.postMessage({ picture }, [picture]);
+  } catch (e) { busy = false; }
+}
+async function handsOn() {
+  const button = $("hands"), cam = $("cam");
+  button.disabled = true; note("Starting the camera…");
+  try {
+    if (!navigator.mediaDevices) throw new Error("this browser gives no camera access");
+    cam.srcObject = await navigator.mediaDevices.getUserMedia({ video: { width: 640, height: 480 }, audio: false });
+    await cam.play();
+    note("Loading hand tracking…");
+    tracker ??= await loadTracker().catch(e => { console.warn("hand tracking on the processor:", e); return loadTracker("CPU"); });
+    busy = false;
+    tracking = true; button.setAttribute("aria-pressed", "true"); button.title = "Stop using my hands"; note(HAND_HELP);
+  } catch (e) {
+    handsOff();
+    note(e.name === "NotAllowedError" ? "Camera is blocked. Allow it for this page in the browser, then try again."
+       : e.name === "NotFoundError" ? "No camera found on this computer." : "Hand tracking did not start: " + e.message, true);
+  }
+  button.disabled = false;
+}
+function handsOff() {
+  tracking = false; pair = null;
+  $("cam").srcObject?.getTracks().forEach(t => t.stop()); $("cam").srcObject = null;
+  const now = performance.now();
+  hands.forEach(h => { if (h.pinched) h.end(now, false); h.pinched = h.seen = false; h.dot.hidden = true; });
+  $("hands").setAttribute("aria-pressed", "false"); $("hands").title = "Use my hands"; note(HELP);
+}
+$("hands").onclick = () => tracking ? handsOff() : handsOn();
+
+// ---------------------------------------------------------------- JARVIS's state
+const NOTHING = { speaking: false, level: 0, work: { active: false } };
+let state = NOTHING, known = "", offline = false;
+async function poll() {
+  try {
+    const r = await fetch("/state", { cache: "no-store" });
+    state = await r.json();
+    if (offline) { offline = false; note(tracking ? HAND_HELP : HELP); }
+    $("heard").textContent = state.heard || "";
+    if ($("reply").textContent !== (state.reply || "")) {
+      $("reply").textContent = state.reply || "";
+      $("reply").classList.remove("fresh"); void $("reply").offsetWidth; $("reply").classList.add("fresh"); lastWord = performance.now();
+    }
+    const s = state.system || {};
+    $("pc").replaceChildren(...[["Processor", s.cpu, s.cpu > 90], ["Memory", s.ram, s.ram > 90], ["Battery", s.battery, s.battery < 20]]
+      .filter(([, v]) => v != null).map(([name, v, hot]) => {
+        const e = document.createElement("span"), b = document.createElement("b");
+        b.textContent = Math.round(v) + "%"; if (hot) b.className = "hot"; e.append(name, b); return e;
+      }));
+    $("links").textContent = state.devices.length ? "Connected: " + state.devices.slice(0, 4).join(", ") + (state.devices.length > 4 ? ` and ${state.devices.length - 4} more` : "") : "";
+    drawBudget(state.budget);
+    const busy = state.work.active;
+    if (busy) drawWork(state.work);
+    if (busy !== workSheet.mesh.visible) {           // it slides in front of the core, and leaves again
+      workSheet.mesh.visible = busy;
+      for (const { mesh } of [timeSheet, budgetSheet]) {   // the others step back
+        const u = mesh.userData; u.place ??= u.home.clone(); u.home.copy(u.place);
+        if (busy) u.home.set(u.place.x * 1.34, u.place.y + .5, u.place.z - 1.6);
+        if (!u.held && !u.away) u.returning = true;
+      }
+      if (busy) { workSheet.mesh.position.copy(workSheet.mesh.userData.home).add(new THREE.Vector3(0, -1.2, -1.5)); workSheet.mesh.userData.returning = true; }
+    }
+    modelSheet.mesh.visible = !!shown && !busy;
+    if (known !== String(state.models)) {
+      known = String(state.models);
+      const pick = $("model").value;
+      $("model").replaceChildren(new Option("JARVIS core", ""), ...state.models.map(m => new Option(m, m)));
+      $("model").value = state.models.includes(pick) ? pick : ""; $("model").hidden = !state.models.length;
+      if ($("model").value !== pick) showModel("");
+    }
+  } catch (e) {
+    if (!offline) note("Lost contact with JARVIS. Is he still running?", true);
+    offline = true; state = NOTHING; workSheet.mesh.visible = false;
+  }
+  setTimeout(poll, offline ? 2000 : 200);
+}
+
+// ---------------------------------------------------------------- frame loop
+function fit() {
+  camera.aspect = innerWidth / innerHeight;
+  // keep the side panels in view on narrow windows
+  camera.position.z = Math.max(7.6, 7.6 * 1.6 / camera.aspect);
+  camera.updateProjectionMatrix(); renderer.setPixelRatio(ratio); renderer.setSize(innerWidth, innerHeight, false);
+}
+addEventListener("resize", fit);
+
+let before = performance.now(), frames = 0, since = before;
+const perf = { fps: 0, ratio };
+// Pick the sharpest picture this graphics chip draws with time to spare, by
+// timing real frames. (Watching the frame rate instead would also blur the
+// picture whenever some other program keeps the computer busy.)
+function sharpen() {
+  const gl = renderer.getContext(), pixel = new Uint8Array(4), best = Math.min(devicePixelRatio, 2);
+  const cost = n => {
+    const t = performance.now();
+    for (let i = 0; i < n; i++) renderer.render(scene, camera);
+    gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, pixel);      // waits for the drawing to finish
+    return (performance.now() - t) / n;
+  };
+  for (const r of new Set([best, 1.5, 1.25, 1].filter(r => r <= best))) {
+    ratio = r; fit(); cost(2);
+    perf.ratio = r; perf.ms = Math.min(cost(3), cost(3));
+    if (perf.ms < 9) break;
+  }
+}
+function frame(now) {
+  requestAnimationFrame(frame);
+  const dt = Math.min((now - before) / 1000, .1); before = now;
+  if (tracking) look();
+  clock.value += dt;
+  const target = state.speaking ? .35 + .25 * Math.sin(now / 90) * Math.sin(now / 37) : state.level;
+  voice.value += (target - voice.value) * Math.min(1, dt * 10);
+  glow.value.lerp(state.speaking ? SPEAK : IDLE, Math.min(1, dt * 5)); edgeMaterial.color.copy(glow.value);
+  core.userData.heart.scale.setScalar(2.6 + voice.value * 1.8);
+  if (!calm) core.traverse(o => { if (o.userData.turn) o.rotation.y += o.userData.turn * dt; });
+  core.userData.ring.quaternion.copy(core.getWorldQuaternion(spare).invert().multiply(camera.quaternion));
+  if (!calm && !centre.userData.held && !pair) centre.rotation.y += .12 * dt;
+
+  for (const o of items) {
+    const u = o.userData;
+    if (u.held) { u.returning = false; if (u.target) o.position.lerp(u.target, 1 - Math.exp(-dt * 20)); continue; }
+    if (u.away) {
+      o.position.addScaledVector(u.velocity, dt); o.rotation.z += u.spin * dt;
+      if (now - u.away > 1300) {                       // thrown out of sight: comes back to its place
+        u.away = 0; u.returning = true; o.rotation.z = 0;
+        o.position.copy(u.home).add(new THREE.Vector3(0, 6, -4));
+      }
+    } else if (u.returning) {
+      o.position.lerp(u.home, 1 - Math.exp(-dt * 5));
+      if (o.position.distanceTo(u.home) < .005) { o.position.copy(u.home); u.returning = false; }
+    }
+  }
+  drawTime(state.work.active || state.status === "thinking" ? "Working on it" : "");
+  if (modelSheet.mesh.visible) drawModel(shownInfo);
+  if (state.speaking || state.work.active) lastWord = now;
+  $("caption").classList.toggle("quiet", now - lastWord > 15000);
+  $("dock").classList.toggle("quiet", now - lastTouch > 5000);
+  // the core makes room for his view of the screen
+  const back = state.work.active ? 1 : 0; away += (back - away) * Math.min(1, dt * 4);
+  core.scale.setScalar(1 - away * .3);         // up and behind, whichever way the group is turned
+  core.position.set(0, away * 1.75, -away * 1.6).applyQuaternion(spare.copy(centre.quaternion).invert());
+  // lean with the pointer or the hands, which is what makes the depth visible
+  const lean = hands.filter(h => h.seen), lx = lean.length ? lean.reduce((n, h) => n + h.px, 0) / lean.length : pointer.x,
+        ly = lean.length ? lean.reduce((n, h) => n + h.py, 0) / lean.length : pointer.y;
+  if (!calm) {
+    camera.position.x += (lx * .55 - camera.position.x) * Math.min(1, dt * 2.5);
+    camera.position.y += (.45 + ly * .3 - camera.position.y) * Math.min(1, dt * 2.5);
+    camera.lookAt(0, 0, 0);
+  }
+  renderer.render(scene, camera);
+
+  frames++;
+  if (now - since > 1000) {
+    perf.fps = frames * 1000 / (now - since); frames = 0; since = now;
+  }
+}
+if (!calm) [timeSheet, budgetSheet].forEach((sheet, i) => {
+  const { mesh } = sheet; mesh.position.z -= 2.5; mesh.visible = false;
+  setTimeout(() => { mesh.visible = true; mesh.userData.returning = true; }, 250 + i * 140);
+});
+sharpen(); note(HELP); poll(); requestAnimationFrame(frame);
+window.holo = { renderer, scene, camera, screen: o => { const v = o.position.clone().project(camera); return [v.x, v.y]; }, feed, loadTracker, items, centre, perf, showModel, parseSTL, hands };      // for tests and the console
+</script>
+</body>
+</html>
