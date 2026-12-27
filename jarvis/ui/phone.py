@@ -13,15 +13,17 @@ Off by default. Turn on in Settings, or in config.json:
 
     "bridge_enabled": true,          # start the server with JARVIS
     "bridge_port": 8765,             # optional
-    "bridge_host": "0.0.0.0",        # optional; "127.0.0.1" = this PC only
+    "bridge_host": "auto",           # optional, see hosts() below
     "bridge_local_voice": false      # true = laptop ALSO speaks remote replies
 
 Two random tokens are written to config.json on first start. The phone sends
 "bridge_token" with every request: whoever has it can drive this PC. Other
 computers send "device_token", which only lets them receive commands.
 
-Plain http is readable by others on the same Wi-Fi, and phone browsers give the
-microphone only to https pages. Tailscale solves both, see README.
+Plain http can be read and changed by others on the same Wi-Fi. So the bridge
+answers only on this PC and on its Tailscale address, where the network itself
+is encrypted, unless you name another address in bridge_host. Phone browsers
+give the microphone only to https pages; "tailscale serve" makes one, see README.
 
 Standard library only: no new dependencies.
 """
@@ -56,15 +58,41 @@ def ensure_token(key="bridge_token"):
     return token
 
 
-def address():
-    """The address other devices on the same network can use."""
+def tailscale_address():
+    """This PC's address in your Tailscale network, or None."""
     try:
-        with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
-            s.connect(("192.0.2.1", 9))     # picks a route, sends nothing
-            ip = s.getsockname()[0]
-    except OSError:
-        ip = "127.0.0.1"
-    return f"http://{ip}:{load_config().get('bridge_port', DEFAULT_PORT)}"
+        import psutil
+        for name, addresses in psutil.net_if_addrs().items():
+            for a in addresses:
+                if "tailscale" in name.lower() and a.family == socket.AF_INET:
+                    return a.address
+    except Exception as e:
+        print("network addresses:", e)
+    return None
+
+
+def hosts(cfg):
+    """Where to listen. "auto": nowhere that others could read along."""
+    chosen = cfg.get("bridge_host", "auto")
+    if chosen != "auto":
+        return [chosen]
+    return ["127.0.0.1"] + [h for h in [tailscale_address()] if h]
+
+
+def address():
+    """The address your other devices can use."""
+    cfg = load_config()
+    host = hosts(cfg)[-1]
+    if host == "0.0.0.0":
+        try:
+            with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
+                s.connect(("192.0.2.1", 9))     # picks a route, sends nothing
+                host = s.getsockname()[0]
+        except OSError:
+            host = "127.0.0.1"
+    if host == "127.0.0.1":
+        return "Only this PC can connect. Install Tailscale to use your phone."
+    return f"http://{host}:{cfg.get('bridge_port', DEFAULT_PORT)}"
 
 
 def remote_allowed(text):
@@ -213,14 +241,24 @@ def _make_handler(bridge):
             replies = bridge.run_command(text)
             self._send(200, json.dumps({
                 "replies": replies, "lang": bridge.state.lang,
-                "sources": getattr(bridge.state, "sources", [])}))
+                "sources": getattr(bridge.state, "sources", []),
+                # what a yes would allow, word for word; shown, not spoken
+                "question": bridge.brain.agent.question}))
 
         def _device(self, payload):
             """A connector asking for work, or handing back a result."""
             name = clean_name(payload.get("name", ""))
             if not name:
                 self._send(400, json.dumps({"error": "bad name"}))
-            elif self.path == "/device/poll":
+                return
+            mine, new = bridge.hub.owns(name, self.headers.get("X-Jarvis-Key", ""))
+            if not mine:
+                time.sleep(1.0)
+                self._send(403, json.dumps({"error": "this name belongs to another computer"}))
+                return
+            if new:
+                bridge.brain.voice.say(f"A new computer has joined, sir: {name}.")
+            if self.path == "/device/poll":
                 job = bridge.hub.poll(name, payload.get("os", ""))
                 self._send(200, json.dumps({"job": job}))
             else:
@@ -241,15 +279,19 @@ def start(brain, state):
     cfg = load_config()
     if not cfg.get("bridge_enabled", False):
         return None
-    host = cfg.get("bridge_host", "0.0.0.0")
     port = int(cfg.get("bridge_port", DEFAULT_PORT))
     bridge = Bridge(brain, state)
     brain.connect_devices(bridge.hub)
-    try:
-        server = ThreadingHTTPServer((host, port), _make_handler(bridge))
-    except OSError as e:
-        print(f"bridge unavailable on {host}:{port}:", e)
-        return None
-    threading.Thread(target=server.serve_forever, daemon=True).start()
-    print(f"bridge listening on {host}:{port} (token is in config.json)")
-    return bridge
+    up = []
+    for host in hosts(cfg):
+        try:
+            server = ThreadingHTTPServer((host, port), _make_handler(bridge))
+        except OSError as e:
+            print(f"bridge unavailable on {host}:{port}:", e)
+            continue
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        up.append(host)
+        print(f"bridge listening on {host}:{port} (token is in config.json)")
+        if host not in ("127.0.0.1", "localhost") and host != tailscale_address():
+            print("  WARNING: others on this network can read and change what is sent.")
+    return bridge if up else None

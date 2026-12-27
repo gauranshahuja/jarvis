@@ -86,7 +86,7 @@ These need the separate `hand-trackpad` folder next to this one. All launched by
 
 ## 🔮 Hologram screen
 
-Say **"Jarvis, show yourself"** or press *Hologram*. A sphere of light that moves with his voice, the time, and this month's Claude cost. When he works on your screen, you see it here.
+Say **"Jarvis, show yourself"** or press *Hologram*. A metal core in glowing vapour, with thousands of particles that move with his voice and make way for your hand, the time, and this month's Claude cost. When he works on your screen, you see it here. The page measures your graphics chip and picks the finest picture it can draw smoothly; on weak chips the vapour is left out. If the PC has two graphics cards, choose *High performance* for your browser in Windows *Graphics settings* for the best picture.
 
 Press the hand button to use the webcam: pinch to grab, flick to throw, pinch with both hands to resize. The camera picture never leaves the browser. Put `.stl` files in `models\\` to look at them.
 
@@ -106,8 +106,11 @@ Say **"override protocol"** to open Settings and paste a **Claude API key**. Wit
 
 **Agent mode** (a switch in Settings) lets Claude act instead of only answer: *"open notepad and type my shopping list"*, *"find out why my disk is full"*. He can use the voice skills, PowerShell, web search, your other computers, and the screen itself.
 
-- **On the screen** he takes screenshots, clicks and types like a person. An amber frame shows when he is doing it, and the hologram and phone page show what he sees. **Move the mouse and he stops.** Screenshots are sent to the Claude API. Only the main display is used, and programs running as administrator can't be clicked.
-- **Deleting** needs your "yes" twice. This is recognised from the command (`Remove-Item`, `rm`, `drop table`, ...), from the Delete key or Ctrl+D in Explorer, and from Claude asking before he deletes in a program. A script that deletes inside itself is not recognised. A new skill Claude wrote needs one "yes". Everything else runs without asking; the rule is `decide()` in `jarvis\mind\policy.py`.
+- **He uses the screen** like a person: he takes screenshots, clicks and types. An amber frame shows when he is doing it, and the hologram and phone page show what he sees. **Move the mouse and he stops.** Screenshots are sent to the Claude API. Only the main display is used, and programs running as administrator can't be clicked.
+- **Commands** run by themselves only when they are known to do nothing but read (`Get-Process`, `Get-ChildItem`, ...). Every other command needs one "yes", and so does reading files that usually hold passwords or keys. A window (and the phone page) shows the exact command, because Claude's own description of it could be wrong. The rule is `decide()` in `jarvis\mind\policy.py`.
+- **Deleting** needs your "yes" twice, and that covers one deletion. It is recognised from the command (`Remove-Item`, `rm`, `drop table`, ...), the Delete key or Ctrl+D in Explorer, a button or menu item called *Delete*, and a drop on the Recycle Bin. A program or script that deletes under another name asks once, like any command; on the screen, a delete button with only a picture may not be recognised.
+- **On the screen** he can't type into a terminal or the Run box. Other clicks and typing do not ask, so watch him the first few times.
+- **What he keeps:** a new skill always needs a "yes". A fact or phrase needs one when he has read a page, file or screen in that conversation, since the idea may have come from there.
 - **The budget** (`jarvis\mind\budget.py`): before each call, the most it could cost is added to what was spent. If that passes the monthly limit, the call is not made. One request that reaches $3 asks before it carries on. This counts JARVIS's own calls only, so set the same limit in the [Claude Console](https://platform.claude.com/spending/spend-limits) as a second lock.
 
 | `data\config.json` | Default | |
@@ -121,10 +124,10 @@ Say **"override protocol"** to open Settings and paste a **Claude API key**. Wit
 
 ## 📱 Phone and other computers
 
-Switch on *Phone and other PCs can connect* in Settings and restart.
+Switch on *Phone and other PCs can connect* in Settings and restart. JARVIS then answers on this PC and on its [Tailscale](https://tailscale.com) address, not on the ordinary Wi-Fi address, where others could read the token. So install Tailscale on this PC and on the phone or other computer first. (`"bridge_host": "0.0.0.0"` in `data\config.json` opens it to the whole network, unencrypted. Not advised.)
 
-- **Phone:** open the address shown in Settings and enter the phone token. Whoever has that token controls this PC. Browsers allow the microphone only on `https` pages; on the plain address, use the keyboard's dictation key. A private network such as Tailscale can give the laptop an `https` address that also works away from home.
-- **Another computer** (Windows, Linux, Mac): copy `tools\connector.py` there and run `python connector.py`. It asks for the address and the *device* token, shows every command it runs, and stops when you close it. Then: *"Jarvis, restart nginx on ubuntu"*.
+- **Phone:** open the address shown in Settings and enter the phone token. Whoever has that token controls this PC. Browsers allow the microphone only on `https` pages; on the plain address, use the keyboard's dictation key. `tailscale serve 8765` gives the laptop an `https` address.
+- **Another computer** (Windows, Linux, Mac): copy `tools\connector.py` there and run `python connector.py`. It asks for the address and the *device* token, shows every command it runs, and stops when you close it. It connects only over `https` or Tailscale. The first computer to use a name keeps it; to free a name, remove it under `"devices"` in `data\config.json`. Then: *"Jarvis, restart nginx on ubuntu"*.
 
 ## 🌙 Without Claude
 
@@ -134,7 +137,7 @@ Commands work as always. A question is looked up on the web and read out as foun
 
 - *"When I say movie time, turn the volume up and open Chrome"* → a new phrase.
 - *"I said system status"* right after a mishearing → he remembers the correction.
-- *"Jarvis, learn to …"* → Claude writes a small skill and asks for your "yes" before it is run or kept; the code is shown in the console. It is tried in a separate process and refused if it fails, or if it would take over an existing command. One that fails twice is switched off.
+- *"Jarvis, learn to …"* → Claude writes a small skill and asks for your "yes" before it is run or kept; the code is shown in a window. A skill file that was changed afterwards is not run. It is tried in a separate process and refused if it fails, or if it would take over an existing command. One that fails twice is switched off.
 - *"Improve yourself"* → he reviews what went wrong lately.
 
 Everything learned is in `data\learned\` as plain files. He is told never to change his own program, settings, budget or rules. That is an instruction to Claude, not a lock.

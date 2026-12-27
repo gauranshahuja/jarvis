@@ -40,6 +40,8 @@ from jarvis.mind import memory  # noqa: E402
 from jarvis.mind import policy  # noqa: E402
 from jarvis.hands import screen  # noqa: E402
 
+screen.name_at = lambda point=None: ""     # never ask the real screen
+
 
 def config(**values):
     core.save_config(values)

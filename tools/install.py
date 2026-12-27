@@ -235,6 +235,10 @@ def main():
             last = (r.stderr.strip().splitlines() or ["unknown error"])[-1]
             problems.append(f"{module} does not load: {last}")
 
+    if os.name == "nt":       # writes a file that takes half a minute the first time
+        subprocess.run([PYTHON, "-c", "from jarvis.hands.screen import name_at; name_at()"],
+                       cwd=HERE, capture_output=True)
+
     if problems:
         print("\nNot finished yet:")
         for p in problems:

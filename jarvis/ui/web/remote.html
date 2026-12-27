@@ -25,6 +25,7 @@
   .you { color: var(--dim); margin: 34px 0 6px; }
   .jarvis { font-size: 25px; font-weight: 300; line-height: 1.35; margin: 0 0 8px; overflow-wrap: anywhere; text-wrap: pretty; }
   .src { display: block; color: var(--gold); font-size: 14px; margin: 6px 0; overflow-wrap: anywhere; text-decoration: none; }
+  .exact { white-space: pre-wrap; overflow-wrap: anywhere; font: 14px/1.5 monospace; border: 1px solid currentColor; border-radius: 8px; padding: 12px; margin: 0 0 14px; }
   .err { color: #e59a82; margin: 14px 0; }
   #view { margin: 0; padding: 0 24px 16px; }
   #shot { width: 100%; max-height: 32vh; object-fit: contain; border-radius: 10px; display: block; }
@@ -189,6 +190,7 @@ async function send(text) {
     const data = await r.json();
     lang = data.lang || lang;
     for (const reply of data.replies || []) { line("jarvis", reply); speak(reply); }
+    if (data.question) line("exact", data.question);    // to read before saying yes
     for (const [title, url] of data.sources || []) link(title, url);
   } catch (e) {
     line("err", "Cannot reach JARVIS. Is the laptop on and the bridge enabled?");

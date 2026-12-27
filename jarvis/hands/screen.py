@@ -8,14 +8,20 @@ it lands right whatever the resolution or Windows scaling.
 
 You always win: move the mouse yourself and he stops (TakenOver).
 
-Deleting: Delete or Ctrl+D in Explorer or on the desktop, and Shift+Delete
-anywhere, are refused until you have approved it (agent.py, confirm_delete).
+Deleting: Delete or Ctrl+D in Explorer or on the desktop, Shift+Delete anywhere,
+a click on something called Delete, and a drop on the Recycle Bin are refused
+until you have approved it (agent.py, confirm_delete). One yes, one deletion.
+
+Commands: he may not type into a terminal or the Run box, where a command would
+get past policy.py. A terminal inside another program (an editor) looks like
+any other text field, so there he is only told not to.
 """
 
 import base64
 import ctypes
 import io
 import math
+import re
 import threading
 import time
 from ctypes import wintypes
@@ -35,6 +41,10 @@ class TakenOver(Exception):
 
 
 class DeleteNotApproved(Exception):
+    pass
+
+
+class CommandNotAllowed(Exception):
     pass
 
 
@@ -139,6 +149,49 @@ def front_window_class():
 
 
 FILE_WINDOWS = ("CabinetWClass", "ExploreWClass", "Progman", "WorkerW")
+TERMINALS = ("ConsoleWindowClass", "CASCADIA_HOSTING_WINDOW_CLASS", "PseudoConsoleWindow",
+             "mintty", "PuTTY", "VirtualConsoleClass")
+# where a typed line can start a program: Explorer's address bar, the Run box
+# and other small dialogs, the Start menu and its search
+LAUNCHERS = FILE_WINDOWS + ("#32770", "Windows.UI.Core.CoreWindow", "Shell_TrayWnd",
+                            "XamlExplorerHostIslandWindow")
+_STARTS = re.compile(r"\b(?:powershell|pwsh|cmd|wscript|cscript|mshta|rundll32|regsvr32|"
+                     r"msiexec|certutil|bitsadmin|wmic|schtasks|reg|bash|wsl|python\w*|"
+                     r"node|conhost|wt|curl|shutdown)(?:\.exe)?\b|\\\\|://|"
+                     r"\.(?:bat|cmd|ps1|vbs|js|hta|scr|msi)\b", re.IGNORECASE)
+_DELETE_NAME = re.compile(r"\s*(?:permanently )?(?:delete|erase|empty recycle bin|"
+                          r"empty trash|move to (?:trash|bin|recycle bin)|हटाएँ|हटाएं)(?!\w)",
+                          re.IGNORECASE)
+_BIN_NAME = re.compile(r"\s*(?:recycle bin|trash|रीसायकल बिन)(?!\w)", re.IGNORECASE)
+
+
+def _automation():
+    import comtypes
+    import comtypes.client
+    comtypes.CoInitialize()
+    module = comtypes.client.GetModule("UIAutomationCore.dll")
+    return comtypes.client.CreateObject(
+        "{ff48dba4-60ef-4201-aa87-54103eef594e}", interface=module.IUIAutomation)
+
+
+def name_at(point=None):
+    """What Windows calls the control at a share of the display, or the one
+    with the keyboard when `point` is None. "" when it can't tell."""
+    try:
+        ui = _automation()
+        if point is None:
+            return ui.GetFocusedElement().CurrentName or ""
+        return ui.ElementFromPoint(wintypes.POINT(
+            int(point[0] * _user.GetSystemMetrics(0)),
+            int(point[1] * _user.GetSystemMetrics(1)))).CurrentName or ""
+    except Exception as e:
+        print("name of the control:", type(e).__name__, e)
+        return ""
+
+
+def menu_open():
+    menu = _user.FindWindowW("#32768", None)
+    return bool(menu and _user.IsWindowVisible(menu))
 
 
 # ---------------------------------------------------------------- the toolset
@@ -147,12 +200,16 @@ class Screen:
     def __init__(self, work=None):
         self.work = work or Work()
         self.size = None            # of the pictures Claude sees
-        self.delete_until = 0.0
+        self.delete_until = 0.0     # an approved deletion may be done until then
+        self._answer_until = 0.0    # ...and its "Really delete?" answered
+        self._typed = ""            # into a launcher, since the last Enter
         self._left_at = None        # where we last put the mouse, as shares
         self.cancelled = threading.Event()
 
     def start(self):
         self._left_at = None
+        self.delete_until = self._answer_until = 0.0
+        self._typed = ""
         self.cancelled.clear()
 
     # ----- looking ----------------------------------------------------------
@@ -242,6 +299,8 @@ class Screen:
             mark = self._move(args["coordinate"])
         else:
             mark = self._cursor()
+        if button == "left" and _DELETE_NAME.match(name_at(mark)):
+            self._use_approval(asked_again=True)
         down, up = BUTTONS[button]
         with self._holding(args.get("text")):
             for _ in range(times):
@@ -271,14 +330,55 @@ class Screen:
             raise ValueError("Only modifier keys can be held during a mouse action.")
         return self._Hold(codes)
 
-    def _check_delete(self, codes):
-        delete, ctrl_d = 0x2E in codes, 0x11 in codes and 0x44 in codes
-        if not (delete or ctrl_d):
-            return
-        if (delete and 0x10 in codes or front_window_class() in FILE_WINDOWS) \
-                and time.time() > self.delete_until:
+    def _use_approval(self, asked_again=False):
+        """Take the approval for one deletion, or refuse. A program may ask
+        "Really delete?" after it: that button is part of the same deletion."""
+        now = time.time()
+        if now < self.delete_until:
+            self.delete_until, self._answer_until = 0.0, now + 10
+        elif asked_again and now < self._answer_until \
+                and front_window_class() not in FILE_WINDOWS:
+            self._answer_until = 0.0
+        else:
             raise DeleteNotApproved(
-                "Deleting needs the user's approval. Call confirm_delete first.")
+                "Deleting needs the user's approval, once for each deletion. "
+                "Call confirm_delete first.")
+
+    def _check_delete(self, codes):
+        """Refuses keys that delete without approval. True when they delete."""
+        held, front = set(codes), front_window_class()
+        delete = 0x2E in held
+        if delete and 0x10 in held or front in FILE_WINDOWS and (
+                delete or {0x11, 0x44} <= held):
+            self._use_approval()
+            return True
+        if codes[-1] in (0x0D, 0x20) and _DELETE_NAME.match(name_at()) \
+                or codes == [0x44] and front in FILE_WINDOWS and menu_open():
+            self._use_approval(asked_again=True)    # Enter on it, or D in the menu
+            return True
+        return False
+
+    def _check_command(self, text="", codes=()):
+        """Refuses input that would run a command behind policy.py's back."""
+        front = front_window_class()
+        if front in TERMINALS:
+            raise CommandNotAllowed("Typing into a terminal is not allowed. Use "
+                                    "run_powershell, which asks the user when needed.")
+        if 0x5B in codes and (0x52 in codes or 0x58 in codes):
+            raise CommandNotAllowed("The Run box is not allowed. Use jarvis_skill to "
+                                    "open a program, or run_powershell.")
+        if front not in LAUNCHERS:
+            self._typed = ""
+            return
+        plain = [c for c in codes if c != 0x10]
+        if len(plain) == 1 and (0x30 <= plain[0] <= 0x5A or plain[0] == 0x20):
+            text = chr(plain[0]).lower()        # spelt out key by key
+        self._typed = (self._typed + text)[-500:]
+        if _STARTS.search(self._typed):
+            raise CommandNotAllowed("Starting a command from here is not allowed. Use "
+                                    "run_powershell, which asks the user when needed.")
+        if 0x0D in codes or 0x1B in codes or "\n" in text:
+            self._typed = ""
 
     def _type(self, text):
         for line_no, line in enumerate(text.replace("\r\n", "\n").split("\n")):
@@ -296,7 +396,8 @@ class Screen:
 
     # ----- one action -------------------------------------------------------
 
-    def allow_delete(self, seconds=120):
+    def allow_delete(self, seconds=60):
+        """The user agreed to one deletion."""
         self.delete_until = time.time() + seconds
 
     def run(self, name, args):
@@ -330,9 +431,16 @@ class Screen:
         elif name == "mouse_move":
             self.work.step("Move the mouse", self._move(args["coordinate"]))
         elif name in ("left_mouse_down", "left_mouse_up"):
+            under = name_at(self._cursor())
+            if name.endswith("up") and _BIN_NAME.match(under):
+                self._use_approval()
+            elif name.endswith("down") and _DELETE_NAME.match(under):
+                self._use_approval(asked_again=True)
             _send(_mouse(BUTTONS["left"][name.endswith("up")]))
             self.work.step("Hold the button" if name.endswith("down") else "Let go")
         elif name == "left_click_drag":
+            if _BIN_NAME.match(name_at(self._share(args["coordinate"]))):
+                self._use_approval()
             with self._holding(args.get("text")):
                 self._move(args["start_coordinate"])
                 _send(_mouse(BUTTONS["left"][0]))
@@ -356,16 +464,18 @@ class Screen:
                     time.sleep(.02)
             self.work.step(f"Scroll {way}")
         elif name == "type":
+            self._check_command(args["text"])
             self._type(args["text"])
             self.work.step("Type text")         # the text itself stays private
         elif name in ("key", "hold_key"):
             codes = parse_keys(args["text"])
-            self._check_delete(codes)
+            self._check_command(codes=codes)
+            deletes = self._check_delete(codes)
             if name == "hold_key":
                 with self._Hold(codes):
                     self.cancelled.wait(min(float(args["duration"]), MAX_WAIT))
             else:
-                for _ in range(max(1, min(100, int(args.get("repeat", 1))))):
+                for _ in range(1 if deletes else max(1, min(100, int(args.get("repeat", 1))))):
                     self._check_hands()
                     with self._Hold(codes):
                         pass

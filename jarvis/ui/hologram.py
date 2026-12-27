@@ -11,6 +11,7 @@ A missing file is loaded from the public CDN instead.
 
 import json
 import os
+import re
 import threading
 import time
 import webbrowser
@@ -39,7 +40,12 @@ TYPES = {".html": "text/html; charset=utf-8", ".js": "text/javascript",
 
 
 def inside(root, relative):
-    """The full path of a file inside `root`, or None."""
+    """The full path of a file inside `root`, or None. Refused by its spelling
+    first: only looking at a path on another server would sign in to that server."""
+    relative = relative.replace("\\", "/")
+    if relative.startswith("/") or ":" in relative or "\0" in relative \
+            or ".." in relative.split("/"):
+        return None
     root = os.path.realpath(root)
     path = os.path.realpath(os.path.join(root, relative))
     if os.path.commonpath([root, path]) == root and os.path.isfile(path):
@@ -140,14 +146,15 @@ def _handler(holo):
                                [("Cache-Control", "no-store")])
                 else:
                     self._send(404, b"nothing yet", "text/plain")
-            elif path == "/hands.js":
-                self._file(os.path.join(WEB, "hands.js"))
+            elif path in ("/hands.js", "/film.js"):
+                self._file(os.path.join(WEB, path[1:]))
             elif path == "/state":
                 self._send(200, json.dumps(holo.snapshot()).encode("utf-8"),
                            "application/json", [("Cache-Control", "no-store")])
             elif path.startswith("/models/"):
-                found = inside(MODELS, path[len("/models/"):])
-                if found and found.lower().endswith(".stl"):
+                name = path[len("/models/"):]
+                found = inside(MODELS, name) if name in models() else None
+                if found:
                     self._file(found)
                 else:
                     self._send(404, b"not found", "text/plain")
@@ -162,7 +169,8 @@ def _handler(holo):
                 self._file(found, cache=True)
                 return
             for prefix, base in CDN.items():
-                if name.startswith(prefix) and ".." not in name:
+                if name.startswith(prefix) and ".." not in name \
+                        and re.fullmatch(r"[\w./-]+", name):
                     target = base + name[len(prefix):]
                     self._send(302, b"", "text/plain", [("Location", target)])
                     return

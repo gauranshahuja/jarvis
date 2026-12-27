@@ -10,13 +10,22 @@ for work, so no port is opened on the other computer:
 A connector signs in with "device_token", which is separate from the phone's
 "bridge_token": it can only fetch work and return results, so a computer that
 leaks it cannot be used to command this laptop.
+
+Each connector also makes up a key of its own. The first one to use a name owns
+it: config.json keeps the key's fingerprint under "devices", and nobody else can
+take that computer's work or answer for it. Delete the entry to free the name.
 """
 
-import itertools
+import hashlib
+import hmac
 import re
+import secrets
 import threading
 import time
 
+from jarvis.core import load_config, save_config
+
+MAX_DEVICES = 20
 ONLINE_SECONDS = 45         # no poll for this long = offline
 POLL_WAIT = 20              # seconds one poll is held open
 
@@ -28,9 +37,24 @@ def clean_name(name):
 class DeviceHub:
     def __init__(self):
         self._cond = threading.Condition()
-        self._ids = itertools.count(1)
         self._devices = {}      # name -> {"os", "seen", "jobs": [job]}
         self._running = {}      # job id -> job
+
+    def owns(self, name, key):
+        """Is this the computer the name belongs to? (yes/no, joined just now)"""
+        if not isinstance(key, str) or len(key) < 20:
+            return False, False
+        mark = hashlib.sha256(key.encode("utf-8")).hexdigest()
+        with self._cond:
+            cfg = load_config()
+            known = cfg.get("devices") or {}
+            if name in known:
+                return hmac.compare_digest(str(known[name]), mark), False
+            if len(known) >= MAX_DEVICES:
+                return False, False
+            cfg["devices"] = {**known, name: mark}
+            save_config(cfg)
+            return True, True
 
     def online(self):
         """{name: os} of the computers connected right now."""
@@ -77,7 +101,7 @@ class DeviceHub:
                               + ". Connected now: "
                               + (", ".join(f"{n} ({o})" for n, o in online.items())
                                  or "none") + ".")
-        job = {"id": f"job{next(self._ids)}", "device": name,
+        job = {"id": secrets.token_hex(16), "device": name,
                "command": command, "timeout": timeout}
         end = time.time() + timeout + 10
         with self._cond:

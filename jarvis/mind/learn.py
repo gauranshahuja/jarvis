@@ -8,12 +8,14 @@ How he gets better by himself. Three kinds of learning, all in data/learned:
 His own program, the budget and the rules are never touched. A new skill is
 tried in a separate process first: it has to load, answer to its examples, and
 leave every sentence in examples.py alone. One that fails twice in use is
-switched off by itself.
+switched off by itself. approved.json holds the fingerprint of each skill you
+said yes to: a file that is new or was changed since is not run.
 
 journal.jsonl notes each request and who dealt with it. It stays on this PC
 until you ask him to improve; then Claude sees the ones that went wrong.
 """
 
+import hashlib
 import importlib.util
 import json
 import os
@@ -89,6 +91,7 @@ class Learned:
         self.hearing = self._read("hearing.json")
         self.routines = self._read("routines.json")
         self.meta = self._read("state.json")
+        self.approved = self._read("approved.json")     # skill -> sha256
         self.last = ("", 0.0, "")       # what was heard, when, who dealt with it
         self._failures = {}
 
@@ -205,7 +208,7 @@ class Learned:
         if not slug or getattr(sys, "frozen", False):
             return "Skills need a name, and can only be learned when run from source.", True
         trial = os.path.join(self.skill_folder, slug + ".trial")
-        with open(trial, "w", encoding="utf-8") as f:
+        with open(trial, "w", encoding="utf-8", newline="") as f:
             f.write(code)
         try:
             p = subprocess.run(
@@ -219,6 +222,8 @@ class Learned:
             if os.path.exists(final):
                 os.replace(final, final[:-3] + ".previous")
             os.replace(trial, final)
+            self.approved[slug] = fingerprint(code)     # of what you were shown
+            self._write("approved.json", self.approved)
         except subprocess.TimeoutExpired:
             return "Not kept. The check took longer than 40 seconds.", True
         finally:
@@ -249,7 +254,8 @@ class Learned:
         for f in sorted(os.listdir(self.skill_folder)):
             if f.endswith(".py"):
                 try:
-                    out += load(os.path.join(self.skill_folder, f), ctx)
+                    out += load(os.path.join(self.skill_folder, f), ctx,
+                                self.approved.get(f[:-3], ""))
                 except Exception as e:
                     print(f"learned skill {f} does not load:", e)
         return out
@@ -277,13 +283,21 @@ class Learned:
         }, ensure_ascii=False, indent=1)
 
 
-def load(path, ctx):
-    """The skills in one file, ready to use."""
+def fingerprint(code):
+    return hashlib.sha256(code.encode("utf-8")).hexdigest()
+
+
+def load(path, ctx, approved=None):
+    """The skills in one file, ready to use. `approved` is the fingerprint its
+    code must have; None only while a new one is being checked."""
+    with open(path, encoding="utf-8", newline="") as f:
+        code = f.read()
+    if approved is not None and fingerprint(code) != approved:
+        raise PermissionError("you have not approved this code")
     spec = importlib.util.spec_from_loader(
         "learned_" + re.sub(r"\W", "_", os.path.basename(path)), loader=None)
     module = importlib.util.module_from_spec(spec)
-    with open(path, encoding="utf-8") as f:
-        exec(compile(f.read(), path, "exec"), module.__dict__)
+    exec(compile(code, path, "exec"), module.__dict__)
     found = [c for c in vars(module).values() if isinstance(c, type)
              and issubclass(c, Skill) and c is not Skill]
     skills = [c(ctx) for c in found]

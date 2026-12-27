@@ -10,41 +10,71 @@ The first run asks for the laptop's address, the device token (both are in
 JARVIS: Settings, or config.json) and a name. They are saved next to this file
 in connector.json. Every command is shown in this window. Close the window or
 press Ctrl+C to disconnect; it does not start by itself or run hidden.
+
+This computer runs whatever arrives, so the connection must be one that nobody
+else can change: https, or the laptop's Tailscale address (100.x.y.z).
 """
 
 import getpass
+import ipaddress
 import json
 import os
 import platform
+import secrets
 import subprocess
 import sys
 import time
 import urllib.error
+import urllib.parse
 import urllib.request
 
 CONFIG = os.path.join(os.path.dirname(os.path.abspath(__file__)), "connector.json")
 OUTPUT_LIMIT = 20000
 
 
-def settings():
+def private(url):
+    """Can nobody on the way read or change what this address sends?"""
+    u = urllib.parse.urlsplit(url)
+    host = (u.hostname or "").lower()
+    if u.scheme == "https" or host == "localhost":
+        return True
+    if u.scheme != "http":
+        return False
     try:
-        with open(CONFIG, encoding="utf-8") as f:
-            return json.load(f)
-    except (OSError, ValueError):
-        pass
-    url = input("JARVIS address (for example http://192.168.1.5:8765): ").strip()
-    if "://" not in url:
-        url = "http://" + url
-    cfg = {"url": url.rstrip("/"),
-           "token": getpass.getpass("Device token (typing is hidden): ").strip(),
-           "name": input(f"Name for this computer [{platform.node()}]: ").strip()
-           or platform.node()}
+        ip = ipaddress.ip_address(host)
+    except ValueError:
+        return host.endswith(".ts.net")
+    return ip.is_loopback or ip in ipaddress.ip_network("100.64.0.0/10")
+
+
+def save(cfg):
     with open(CONFIG, "w", encoding="utf-8") as f:
         json.dump(cfg, f, indent=2)
     try:
         os.chmod(CONFIG, 0o600)
     except OSError:
         pass
+
+
+def settings():
+    try:
+        with open(CONFIG, encoding="utf-8") as f:
+            cfg = json.load(f)
+        if not cfg.get("key"):              # made by an earlier version
+            cfg["key"] = secrets.token_urlsafe(32)
+            save(cfg)
+        return cfg
+    except (OSError, ValueError):
+        pass
+    url = input("JARVIS address (for example http://100.101.102.103:8765): ").strip()
+    if "://" not in url:
+        url = "http://" + url
+    cfg = {"url": url.rstrip("/"),
+           "token": getpass.getpass("Device token (typing is hidden): ").strip(),
+           "name": input(f"Name for this computer [{platform.node()}]: ").strip()
+           or platform.node(),
+           "key": secrets.token_urlsafe(32)}    # proves that this name is this computer
+    save(cfg)
     return cfg
 
 
@@ -52,7 +82,7 @@ def post(cfg, path, body, timeout):
     req = urllib.request.Request(
         cfg["url"] + path, data=json.dumps(body).encode("utf-8"),
         headers={"Content-Type": "application/json",
-                 "X-Jarvis-Device": cfg["token"]})
+                 "X-Jarvis-Device": cfg["token"], "X-Jarvis-Key": cfg["key"]})
     with urllib.request.urlopen(req, timeout=timeout) as r:
         return json.loads(r.read().decode("utf-8"))
 
@@ -78,6 +108,10 @@ def run(command, timeout):
 
 def main():
     cfg = settings()
+    if not private(cfg["url"]):
+        sys.exit("Not connected: others on the network could change the commands sent to "
+                 f"{cfg['url']}. Use https or the laptop's Tailscale address, then "
+                 "delete connector.json and run again.")
     me = {"name": cfg["name"], "os": f"{platform.system()} {platform.release()}"}
     print(f"Connecting to {cfg['url']} as '{cfg['name']}'. Ctrl+C to stop.")
     connected, wait = False, 2
@@ -97,6 +131,9 @@ def main():
         except urllib.error.HTTPError as e:
             if e.code == 401:
                 sys.exit("Wrong device token. Delete connector.json and run again.")
+            if e.code == 403:
+                sys.exit(f"The name '{cfg['name']}' belongs to another computer. Choose another "
+                         "in connector.json, or remove it under \"devices\" in JARVIS's config.json.")
             print("JARVIS answered with an error:", e.code)
             time.sleep(wait)
         except (OSError, ValueError) as e:

@@ -32,16 +32,17 @@ from jarvis.hands import screen
 
 
 class Policy(unittest.TestCase):
-    def test_only_deleting_asks(self):
-        ask = ["remove-item c:\\x", "del a.txt", "rm -rf /srv/x", "docker system prune",
-               "mysql -e 'drop table users'", "find . -name '*.log' -delete",
-               "clear-recyclebin -force", "[io.file]::delete('a')", "format d:"]
-        run = ["get-childitem", "get-process | format-table", "docker run --rm hello",
-               "docker ps --format json", "get-date -format yyyy", "stop-computer",
-               "git commit -m x", "systemctl restart nginx", "npm run format-code"]
-        for c in ask:
-            self.assertEqual(policy.decide(policy.AGENT_SHELL, c), policy.ASK, c)
-        for c in run:
+    def test_what_deletes_asks_twice(self):
+        twice = ["remove-item c:\\x", "del a.txt", "rm -rf /srv/x", "docker system prune",
+                 "mysql -e 'drop table users'", "find . -name '*.log' -delete",
+                 "clear-recyclebin -force", "[io.file]::delete('a')", "format d:"]
+        once = ["docker run --rm hello", "stop-computer", "git commit -m x",
+                "systemctl restart nginx", "npm run format-code"]
+        for commands, times in ((twice, 2), (once, 1)):
+            for c in commands:
+                self.assertEqual(policy.decide(policy.AGENT_SHELL, c), policy.ASK, c)
+                self.assertEqual(policy.times(policy.AGENT_SHELL, c), times, c)
+        for c in ("get-childitem", "get-process | format-table", "get-date -format yyyy"):
             self.assertEqual(policy.decide(policy.AGENT_SHELL, c), policy.ALLOW, c)
         self.assertEqual(policy.decide(policy.AGENT_SCREEN, "left_click"), policy.ALLOW)
         self.assertEqual(policy.decide(policy.AGENT_DELETE, "a file"), policy.ASK)
@@ -209,7 +210,7 @@ class Agent(Base):
         told = c.sent[2]["messages"]
         self.assertEqual(len(told), 1)              # told again, nothing lost
         for part in ("capital of japan", "Tokyo, sir.", "latest version of kicad"):
-            self.assertIn(part, told[0]["content"])
+            self.assertIn(part, str(told[0]["content"]))
         self.assertEqual(self.spoken()[-1], "Version ten, sir.")
 
     def test_the_cheapest_model_decides_who_was_meant(self):
@@ -229,7 +230,7 @@ class Agent(Base):
         self.agent.last_used = 0
         c = self.script(reply("end_turn", text("Chai, sir?")))
         self.agent.run("what should I drink now")
-        self.assertIn("masala chai", str(c.sent[0]["system"]))
+        self.assertIn("masala chai", str(c.sent[0]["messages"]))
         self.assertEqual(memory.Memory().remove("the user likes masala chai.")[1], False)
         self.assertEqual(memory.Memory().facts(), [])
 
@@ -464,7 +465,7 @@ class Network(Base):
         connector.CONFIG = os.path.join(TMP, "connector.json")
         with open(connector.CONFIG, "w") as f:
             json.dump({"url": self.url, "token": self.bridge.device_token,
-                       "name": "Office PC"}, f)
+                       "name": "Office PC", "key": "k" * 40}, f)
         connector.print = lambda *a, **k: None
         threading.Thread(target=connector.main, daemon=True).start()
         end = time.time() + 10
@@ -509,6 +510,7 @@ class HologramServer(Base):
         self.assertEqual(get("/state", "evil.example")[0], 403)
         self.assertEqual(get("/models/case.stl")[0], 200)
         self.assertEqual(get("/hands.js")[0], 200)
+        self.assertEqual(get("/film.js")[0], 200)
         for bad in ("/models/..%2f..%2fconfig.json", "/config.json",
                     "/vendor/..%2f..%2fholo.py", "/screen.jpg"):
             self.assertEqual(get(bad)[0], 404, bad)

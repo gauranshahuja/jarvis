@@ -243,7 +243,8 @@ def open_settings(root, state, brain, kit):
             win.clipboard_clear()
             win.clipboard_append(bridge.ensure_token(name))
             status.config(text="Copied.", fg=DIM)
-        kit.label(page, bridge.address(), 13, DIM, anchor="w").pack(fill="x", pady=(px(6), 0))
+        kit.label(page, bridge.address(), 13, DIM, anchor="w", justify="left",
+                  wraplength=px(370)).pack(fill="x", pady=(px(6), 0))
         row = tk.Frame(page, bg=INK)
         row.pack(fill="x")
         kit.link(row, "Copy phone token", lambda: copy("bridge_token"), GOLD).pack(side="left")
@@ -360,10 +361,32 @@ def run(state, brain, auth=None):
 
     began = time.time()
     see = {"level": 0.0, "colour": IDLE, "history": None, "budget": 0.0,
-           "working": False, "overlay": None}
+           "working": False, "overlay": None, "question": "", "ask": None}
+
+    def ask(question):
+        """Show word for word what a yes would allow; "" takes it away."""
+        if see["ask"] is not None:
+            see["ask"].destroy()
+            see["ask"] = None
+        if not question:
+            return
+        w = see["ask"] = tk.Toplevel(root, bg=INK)
+        w.title("JARVIS: say yes to allow this")
+        w.attributes("-topmost", True)
+        _dark_title_bar(w)
+        words = tk.Text(w, bg=INK, fg=TEXT, bd=0, highlightthickness=0, wrap="word", width=78,
+                        height=min(26, 2 + sum(1 + len(x) // 78 for x in question.split("\n"))),
+                        font=("Consolas", -px(13)), padx=px(18), pady=px(14))
+        words.insert("1.0", question)
+        words.config(state="disabled")
+        words.pack(fill="both", expand=True)
 
     def tick():
         now = time.time()
+        question = brain.agent.question
+        if question != see["question"]:
+            see["question"] = question
+            ask(question)
         talking = state.conversation and now < state.conv_until
         # ----- sphere -----
         goal = SPEAK if state.speaking else TALKING if talking else IDLE
