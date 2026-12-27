@@ -97,7 +97,7 @@ def phones():
 class Control:
     """One thing on the phone's screen."""
 
-    def __init__(self, node, box, inside=()):
+    def __init__(self, node, box, inside=(), web=False):
         self.box, self.package = box, node.get("package", "")
         self.password = node.get("password") == "true"
         self.focused = node.get("focused") == "true"
@@ -111,8 +111,8 @@ class Control:
         self.full = " / ".join(dict.fromkeys(w.strip() for w in words if w and w.strip()))
         self.name = self.full[:160]     # for lists; every check and question takes all of it
         self.id = node.get("resource-id", "").rsplit("/", 1)[-1]
-        # named by the app itself; what a web page calls its fields has no package
-        self.own_id = self.id if node.get("resource-id", "").startswith(self.package + ":id/") else ""
+        # named by the app itself; a web page can give its things any id, the app's own too
+        self.own_id = self.id if not web and node.get("resource-id", "").startswith(self.package + ":id/") else ""
         self.about = " / ".join(w for w in (node.get("hint"), node.get("content-desc")) if w)    # not what is written in it: that is his own text
         self.hint = " ".join((self.about, self.id, self.name))
 
@@ -135,15 +135,16 @@ def read_controls(xml):
         raise PhoneError("The phone's description of its screen makes no sense.")
     found = []
 
-    def walk(node):
+    def walk(node, web=False):
+        web = web or "WebView" in node.get("class", "")
         inside = []
         place = len(found)
         found.append(None)
         for child in node:
-            inside += walk(child)
+            inside += walk(child, web)
         m = re.fullmatch(r"\[(-?\d+),(-?\d+)\]\[(-?\d+),(-?\d+)\]", node.get("bounds", ""))
         if m:
-            found[place] = Control(node, tuple(map(int, m.groups())), inside)
+            found[place] = Control(node, tuple(map(int, m.groups())), inside, web)
         own = [w for w in (node.get("text"), node.get("content-desc")) if w]
         # what is inside a control that can be tapped belongs to that one only, and
         # what is written in a field to the field

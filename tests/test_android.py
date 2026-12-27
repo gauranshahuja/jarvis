@@ -183,6 +183,16 @@ class Phone(Base):
         self.adb.screen = entry + node("Back", box=(0, 500, 100, 600), resource_id="com.whatsapp:id/up")
         self.phone.run("tap", {"x": 1, "y": 275})
 
+    def test_a_web_page_cannot_pass_for_the_app(self):
+        entry = node("my address", focused="true", **{"class": "android.widget.EditText"})
+        close = node("Close", box=(0, 500, 100, 600), resource_id="com.whatsapp:id/close")
+        self.adb.screen = entry + close
+        self.phone.run("tap", {"x": 1, "y": 275})
+        self.adb.screen = entry + node("", box=(0, 400, 1000, 900), clickable="false",
+                                       inner=node("", clickable="false", inner=close), **{"class": "android.webkit.WebView"})
+        self.refused("tap", x=1, y=275)
+        self.assertEqual(self.phone.asked[3], "leaves")
+
     def test_secret_fields_are_known_by_every_name(self):
         edit = {"class": "android.widget.EditText"}
         label = "Enter the 6-digit verification code we have just sent to your phone"

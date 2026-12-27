@@ -80,13 +80,14 @@ class Hands : AccessibilityService() {
     private fun box(r: Rect) = Box(r.left, r.top, r.right, r.bottom)
 
     /** The texts in and under a node, or null when there is too much to read. */
-    private fun walk(node: AccessibilityNodeInfo, found: ArrayList<Control?>, depth: Int): List<String>? {
+    private fun walk(node: AccessibilityNodeInfo, found: ArrayList<Control?>, depth: Int, web: Boolean = false): List<String>? {
         if (found.size > 4000 || depth > 80) return null
         val place = found.size
         found.add(null)
-        val inside = ArrayList<String>()
-        for (i in 0 until node.childCount) node.getChild(i)?.let { inside += walk(it, found, depth + 1) ?: return null }
         val type = node.className?.toString().orEmpty()
+        val page = web || "WebView" in type         // a page can give its things any id, the app's own too
+        val inside = ArrayList<String>()
+        for (i in 0 until node.childCount) node.getChild(i)?.let { inside += walk(it, found, depth + 1, page) ?: return null }
         val field = node.isEditable || "EditText" in type
         val own = if (node.isPassword) emptyList() else listOfNotNull(
             node.text?.toString()?.takeUnless { node.isShowingHintText }, node.contentDescription?.toString())
@@ -98,7 +99,7 @@ class Hands : AccessibilityService() {
                 box(Rect().also { node.getBoundsInScreen(it) }), node.packageName?.toString().orEmpty(),
                 (if (field) own else own + inside).distinct().joinToString(" / "), id.substringAfterLast('/'),
                 node.hintText?.toString().orEmpty(), clickable, field, BUTTON.containsMatchIn(type),
-                node.isPassword, node.isFocused, id.startsWith("${node.packageName}:id/"), node.isCheckable,
+                node.isPassword, node.isFocused, !page && id.startsWith("${node.packageName}:id/"), node.isCheckable,
                 label = if (field) node.contentDescription?.toString().orEmpty() else "")
         }
         // what is inside a control that can be tapped belongs to that one only, and what is written in a field to the field
