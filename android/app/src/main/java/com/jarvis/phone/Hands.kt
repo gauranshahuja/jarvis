@@ -98,7 +98,8 @@ class Hands : AccessibilityService() {
                 box(Rect().also { node.getBoundsInScreen(it) }), node.packageName?.toString().orEmpty(),
                 (if (field) own else own + inside).distinct().joinToString(" / "), id.substringAfterLast('/'),
                 node.hintText?.toString().orEmpty(), clickable, field, BUTTON.containsMatchIn(type),
-                node.isPassword, node.isFocused, id.startsWith("${node.packageName}:id/"), node.isCheckable)
+                node.isPassword, node.isFocused, id.startsWith("${node.packageName}:id/"), node.isCheckable,
+                label = if (field) node.contentDescription?.toString().orEmpty() else "")
         }
         // what is inside a control that can be tapped belongs to that one only, and what is written in a field to the field
         return if (clickable || field || node.isPassword) emptyList() else own + inside

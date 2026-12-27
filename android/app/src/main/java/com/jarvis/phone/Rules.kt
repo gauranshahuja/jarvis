@@ -22,6 +22,7 @@ data class Control(
     val password: Boolean = false, val focused: Boolean = false,
     val ownId: Boolean = true,      // named by the app itself, not by a web page
     val switch: Boolean = false,    // can be on or off, or holds something that can
+    val label: String = "",         // a field's name for screen readers, without what is written in it
 )
 
 enum class Kind { APP, KEYBOARD, OWN }
@@ -90,6 +91,8 @@ object Rules {
             "all|chats|updates|status|communities|settings|profile|library|explore|shorts|play|pause|mute|unmute|" +
             "full ?screen|zoom (?:in|out)|refresh|scroll \\w+|previous|वापस|खोजें|बंद करें)(?:,? tab(?: \\d+ of \\d+)?)?",
         RegexOption.IGNORE_CASE)
+    // harmless words that may still hand over what is written
+    private val submits = Regex("(?:skip|got it|search|more|all|खोजें)(?![a-z]).*", RegexOption.IGNORE_CASE)
     private val secret = Regex(
         "(?<![a-z])(?:[mt]?pin|password|passwd|passcode|otp|cv[vc]2?|card (?:number|no)|expiry|expiration|" +
             "(?:verification|security|one.?time|login|sms|auth\\w*) code|\\d.?digit (?:code|pin|number)|" +
@@ -171,7 +174,9 @@ object Rules {
     /** A row below a field that is being written in (an address, a recipient) may send that text off. */
     private fun handsOver(screen: Screen, c: Control): Boolean {
         val field = screen.field() ?: return false
-        val known = plain(c.full).trim().split(" / ").all { harmless.matches(it) }
+        // a web page may call its button "Close"; only the app's own controls are believed
+        val known = c.ownId && c.id.isNotEmpty() &&
+            plain(c.full).trim().split(" / ").all { harmless.matches(it) && !submits.matches(it) }
         return field.full.isNotEmpty() && !known && !searches(field)
     }
 
@@ -207,11 +212,12 @@ object Rules {
 
     private fun secretField(screen: Screen, field: Control): Boolean {
         val near = screen.controls.filter {         // its label
-            !it.field && it.full.length <= 40 && it.box.top < field.box.bottom + 60 && it.box.bottom > field.box.top - 200
+            // a long text counts too, but not the tall box that holds half the screen
+            !it.field && (it.full.length <= 40 || it.box.bottom - it.box.top <= 400) && it.box.top < field.box.bottom + 60 && it.box.bottom > field.box.top - 200
         }.map { it.full }
         val own = screen.controls.filter { it.focused || it == field }
         return own.any { it.password } ||
-            secret.containsMatchIn(wordsOf((own.flatMap { listOf(it.hint, it.id) } + near).joinToString(" / ")))
+            secret.containsMatchIn(wordsOf((own.flatMap { listOf(it.hint, it.id, it.label) } + near).joinToString(" / ")))
     }
 
     /** Is something secret on the screen, or may it be? Then no picture of it leaves the phone. */

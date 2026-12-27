@@ -55,6 +55,25 @@ class RulesTest {
         refused { Rules.type(behind) }
     }
 
+    @Test fun aHarmlessNameDoesNotHandOverWhatIsWritten() {
+        val f = { name: String, id: String, own: Boolean -> screen(
+            c("my address", Box(0, 0, 100, 90), field = true, focused = true, id = "entry"),
+            c(name, Box(0, 500, 100, 600), id = id, ownId = own)) }
+        assertEquals("leaves", Rules.tap(f("Close", "x", false), 5, 550)!!.effect)
+        assertEquals("leaves", Rules.tap(f("Close", "", true), 5, 550)!!.effect)
+        assertEquals("leaves", Rules.tap(f("Search", "go", true), 5, 550)!!.effect)
+        assertNull(Rules.tap(f("Back", "up", true), 5, 550))
+    }
+
+    @Test fun secretFieldsAreKnownByEveryName() {
+        val field = c("481516", Box(0, 300, 1000, 400), field = true, focused = true)
+        val label = "Enter the 6-digit verification code we have just sent to your phone"
+        assertTrue(Rules.secretShown(screen(field.copy(label = "One-time code"))))
+        assertTrue(Rules.secretShown(screen(c(label, Box(0, 200, 1000, 280), clickable = false), field)))
+        assertFalse(Rules.secretShown(screen(c(label, Box(0, 0, 1000, 2000), clickable = false), field)))
+        refused { Rules.type(screen(field.copy(label = "One-time code"))) }
+    }
+
     @Test fun wordsCannotBeHidden() {
         assertEquals("gone", Rules.effect(c("Del\u200bete")))
         assertEquals("leaves", Rules.effect(c("Ｓｅｎｄ")))

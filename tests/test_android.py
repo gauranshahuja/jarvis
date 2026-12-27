@@ -174,6 +174,23 @@ class Phone(Base):
                 self.assertEqual(light < 20, black)
                 self.assertEqual("black" in " ".join(listed), black)
 
+    def test_a_harmless_name_does_not_hand_over_what_is_written(self):
+        entry = node("my address", focused="true", **{"class": "android.widget.EditText"})
+        for name, own in (("Close", "x"), ("Search", "com.whatsapp:id/go")):
+            self.adb.screen = entry + node(name, box=(0, 500, 100, 600), resource_id=own)
+            self.refused("tap", x=1, y=275)
+            self.assertEqual(self.phone.asked[1:4], ("com.whatsapp", name, "leaves"))
+        self.adb.screen = entry + node("Back", box=(0, 500, 100, 600), resource_id="com.whatsapp:id/up")
+        self.phone.run("tap", {"x": 1, "y": 275})
+
+    def test_secret_fields_are_known_by_every_name(self):
+        edit = {"class": "android.widget.EditText"}
+        label = "Enter the 6-digit verification code we have just sent to your phone"
+        for screen in (node("481516", content_desc="One-time code", **edit),
+                       node(label, clickable="false") + node("481516", box=(0, 110, 100, 200), **edit)):
+            self.adb.screen = screen
+            self.assertNotIn("481516", " ".join(self.phone.run("look", {})[2]))
+
     def test_a_label_beside_a_field_makes_it_secret(self):
         self.adb.screen = node("Enter OTP", clickable="false") + node(
             "481516", box=(0, 110, 100, 200), **{"class": "android.widget.EditText"})

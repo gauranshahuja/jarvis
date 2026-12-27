@@ -113,7 +113,7 @@ class Control:
         self.id = node.get("resource-id", "").rsplit("/", 1)[-1]
         # named by the app itself; what a web page calls its fields has no package
         self.own_id = self.id if node.get("resource-id", "").startswith(self.package + ":id/") else ""
-        self.about = node.get("hint", "")       # not what is written in it: that is his own text
+        self.about = " / ".join(w for w in (node.get("hint"), node.get("content-desc")) if w)    # not what is written in it: that is his own text
         self.hint = " ".join((self.about, self.id, self.name))
 
     def holds(self, x, y):
@@ -194,10 +194,19 @@ def effect(control, covered=True):
         or not re.search(r"[A-Za-z\u0900-\u097F]", control.full) else ""
 
 
+def stays(control):
+    """Does it surely leave alone what is written? A web page may call its button
+    "Close"; only the app's own controls are believed, and never a "Search"."""
+    return bool(control.own_id) and all(
+        _HARMLESS.fullmatch(w) and not re.match(r"(?:skip|got it|search|more|all|खोजें)(?![a-z])", w, re.I)
+        for w in plain(control.full).split(" / "))
+
+
 def secret(controls, field):
     """Is that field for a password, PIN, code or card, by its own names or its label?"""
     own = [c for c in controls if c.focused or c is field]
-    near = [c.full for c in controls if not c.field and len(c.full) <= 40
+    # a long text counts too, but not the tall box that holds half the screen
+    near = [c.full for c in controls if not c.field and (len(c.full) <= 40 or c.box[3] - c.box[1] <= 400)
             and c.box[1] < field.box[3] + 60 and c.box[3] > field.box[1] - 200]
     return any(c.password for c in own) or bool(_SECRET.search(
         words_of(" / ".join([w for c in own for w in (c.about, c.id)] + near))))
@@ -363,7 +372,7 @@ class Phone:
         # a row below a field that is being written in (an address, a recipient) may send that text off
         field = next((c for c in reversed(controls or ()) if c.focused), None)
         if not kind and field and field.field and field.full and not control.field and not searches(field) \
-                and not all(_HARMLESS.fullmatch(w) for w in plain(control.full).split(" / ")):
+                and not stays(control):
             kind = "leaves"
         return kind
 
