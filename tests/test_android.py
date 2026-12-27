@@ -150,6 +150,30 @@ class Phone(Base):
         self.assertIn("secret", listed)
         self.assertNotIn("481516", listed)
 
+    def test_no_picture_of_a_secret_or_unreadable_screen(self):
+        from PIL import Image
+        taken = []
+        shot = self.adb.__class__.__call__
+
+        def adb(*args, timeout=0):
+            out = shot(self.adb, *args)
+            if args[-1].startswith("screencap"):
+                white = io.BytesIO()
+                Image.new("RGB", (1080, 2400), "white").save(white, "PNG")
+                self.adb.screen = taken[-1]         # what is there right after the picture
+                return white.getvalue()
+            return out
+        field = node("", hint="Enter OTP", **{"class": "android.widget.EditText"})
+        with mock.patch.object(android, "adb", adb):
+            for before, after, black in ((node("Chats"), node("Chats"), False), (node("Chats"), field, True),
+                                         (field, node("Chats"), True), ("", node("Chats"), True), (node("Chats"), "", True)):
+                self.adb.screen = before
+                taken.append(after)
+                jpeg, _, listed = self.phone.run("look", {})
+                light = Image.open(io.BytesIO(jpeg)).convert("L").getextrema()[1]
+                self.assertEqual(light < 20, black)
+                self.assertEqual("black" in " ".join(listed), black)
+
     def test_a_label_beside_a_field_makes_it_secret(self):
         self.adb.screen = node("Enter OTP", clickable="false") + node(
             "481516", box=(0, 110, 100, 200), **{"class": "android.widget.EditText"})

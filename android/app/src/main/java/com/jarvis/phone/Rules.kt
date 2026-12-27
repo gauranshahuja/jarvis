@@ -215,7 +215,7 @@ object Rules {
     }
 
     /** Is something secret on the screen, or may it be? Then no picture of it leaves the phone. */
-    fun secretShown(screen: Screen) = screen.windows.any { it.kind == Kind.APP && !it.readable } ||
+    fun secretShown(screen: Screen) = screen.windows.isEmpty() || screen.windows.any { it.kind == Kind.APP && !it.readable } ||
         screen.controls.any { it.password || it.field && secretField(screen, it) }
 
     /** What Claude is told about a control. */

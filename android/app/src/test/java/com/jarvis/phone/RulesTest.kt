@@ -130,6 +130,11 @@ class RulesTest {
         assertNull(Rules.swipe(rows, 500, 800, 500, 200))
     }
 
+    @Test fun noPictureWhenNoWindowIsKnown() {
+        assertTrue(Rules.secretShown(Screen(emptyList())))
+        assertFalse(Rules.secretShown(screen(c("Chats"))))
+    }
+
     @Test fun swipes() {
         val list = screen(c("Rahul", Box(0, 1400, 1000, 1600)), c("Mum", Box(0, 400, 1000, 600)))
         assertNull(Rules.swipe(list, 500, 1500, 500, 300))

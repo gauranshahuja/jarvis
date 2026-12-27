@@ -119,8 +119,12 @@ class Hands : AccessibilityService() {
             }
         val texts = screen.controls.filter { !it.clickable && !it.field && it.full.isNotEmpty() }.map { it.full }
             .distinct().joinToString(" | ").replace('\n', ' ').take(3000)
-        val secret = Rules.secretShown(screen)
-        val picture = if (secret) null else picture(by)
+        var secret = Rules.secretShown(screen)
+        var picture = if (secret) null else picture(by)
+        if (picture != null && Rules.secretShown(read())) {     // it appeared while the picture was taken
+            secret = true
+            picture = null
+        }
         return Look(picture, "App: ${top?.app}\n" +
             (if (secret) "There may be something secret on the screen, so there is no picture.\n" else
                 if (picture == null) "This app allows no pictures.\n" else "") +

@@ -312,12 +312,17 @@ class Phone:
 
     def look(self):
         from PIL import Image
-        controls = self.controls() or []
+        before = self.controls() or self.controls()     # a moving screen can fail once
         picture = Image.open(io.BytesIO(self.shell("screencap", "-p", timeout=25)))
         picture.load()
+        after = self.controls()         # it may have changed while the picture was taken
+        controls = after or []
         hidden = [c for c in controls if c.password or c.field and secret(controls, c)]
-        if hidden:                      # no picture of a screen with something secret on it
+        listed = []
+        # no picture of a screen with something secret on it, or that can't be read
+        if not before or not after or hidden or any(c.password or c.field and secret(before, c) for c in before):
             picture = Image.new("RGB", picture.size)
+            listed.append("The picture is black: there is something secret on the screen, or Android can't read it now.")
         shrink = min(1.0, LONG_EDGE / max(picture.size))
         self.scale = 1 / shrink
         small = picture.convert("RGB").resize([max(1, round(n * shrink)) for n in picture.size])
@@ -325,11 +330,10 @@ class Phone:
         small.save(out, "JPEG", quality=80)
         if self.work:
             self.work.picture, self.work.version = out.getvalue(), self.work.version + 1
-        listed = []
         for c in controls:
             if (c.name or c.id) and c.clickable and len(listed) < 80:
                 x, y = c.middle
-                listed.append(f"({round(x * shrink)}, {round(y * shrink)}) {"(secret, so the picture is black)" if c in hidden else c.name or c.id}")
+                listed.append(f"({round(x * shrink)}, {round(y * shrink)}) {"(secret, not shown)" if c in hidden else c.name or c.id}")
         return out.getvalue(), small.size, listed
 
     def _point(self, args, x="x", y="y"):
