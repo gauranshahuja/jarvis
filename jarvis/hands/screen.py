@@ -258,7 +258,7 @@ class Screen:
         self.size = None            # of the pictures Claude sees
         self.delete_until = 0.0     # an approved deletion may be done until then
         self._answer_until = 0.0    # ...and its "Really delete?" answered
-        self._loaded = None         # a launcher window that holds a command line
+        self._loaded = set()        # launcher windows that hold a command line
         self._typed = ""            # into a launcher, since the last Enter
         self._left_at = None        # where we last put the mouse, as shares
         self.cancelled = threading.Event()
@@ -451,8 +451,11 @@ class Screen:
         if _STARTS.search(self._typed):
             raise CommandNotAllowed("Starting a command from here is not allowed. Use "
                                     "run_powershell, which asks the user when needed.")
-        if self._still_loaded() and not set(codes) & {0x1B, 0x09} and typed_text() is False:
-            self._refuse_loaded()   # Enter or Space on a button beside the line
+        if self._still_loaded():    # Enter, Space or Alt and a letter on a button beside the line
+            only = sorted(set(codes))
+            if set(only) & {0x12, 0xA4, 0xA5} or only not in ([0x1B], [0x09], [0x09, 0x10]) \
+                    and (set(only) & {0x1B, 0x09} or typed_text() is False):
+                self._refuse_loaded()
         if 0x0D in codes:           # what is really there, pasted or typed out of order
             line = typed_text()
             if line is None or line and starts_something(line):
@@ -464,27 +467,26 @@ class Screen:
 
     # A command line that got into Explorer, a dialog or Start by any way (typed,
     # pasted, dragged) may not be sent off by any way either.
-    def _look_at_line(self, codes=()):
+    def _look_at_line(self):
         """After each input: does this window hold a command line now?"""
         if front_window_class() not in LAUNCHERS:
             return
         time.sleep(.1)
         line = typed_text()
-        if 0x1B in codes:
-            self._loaded = None
-        elif line is not False:     # moving on to a button changes nothing
-            self._loaded = _user.GetForegroundWindow() \
-                if line is None or starts_something(line) else None
+        window = _user.GetForegroundWindow()
+        if line is None or line and starts_something(line):
+            self._loaded.add(window)
+        elif line is not False:     # read, and harmless; a button with the keyboard says nothing
+            self._loaded.discard(window)
 
     def _still_loaded(self):
-        if self._loaded is not None and not _user.IsWindowVisible(self._loaded):
-            self._loaded = None
-        return self._loaded is not None
+        self._loaded = {w for w in self._loaded if _user.IsWindowVisible(w)}
+        return bool(self._loaded)
 
     @staticmethod
     def _refuse_loaded():
         raise CommandNotAllowed("The text field there holds something that could start a command. "
-                                "Press Escape or change the text first, or use run_powershell.")
+                                "Empty the field first, or use run_powershell.")
 
     def _check_loaded(self, point):
         if self._still_loaded() and window_class_at(point) in LAUNCHERS:
@@ -605,5 +607,5 @@ class Screen:
             self.work.step(f"Press {args['text']}")
         else:
             raise ValueError(f"Unknown screen action: {name}")
-        self._look_at_line(codes if name in ("key", "hold_key") else ())
+        self._look_at_line()
         return "OK"

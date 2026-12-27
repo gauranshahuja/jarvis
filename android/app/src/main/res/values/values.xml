@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="hands">JARVIS reads the screen, taps, swipes, types and opens apps, only while he works on something you asked for. Pictures and texts of the screen go to Anthropic then, so that Claude can decide the next step. He asks you before he sends, calls, pays, deletes, installs or allows anything.</string>
+    <style name="Jarvis" parent="android:Theme.Material.NoActionBar">
+        <item name="android:colorAccent">#FF4FD8FF</item>
+        <item name="android:windowBackground">#FF050B12</item>
+        <item name="android:statusBarColor">#FF050B12</item>
+        <item name="android:navigationBarColor">#FF050B12</item>
+    </style>
+</resources>

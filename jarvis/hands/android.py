@@ -17,6 +17,7 @@ import shutil
 import subprocess
 import threading
 import time
+import unicodedata
 import xml.etree.ElementTree as ET
 
 from jarvis.paths import asset
@@ -35,14 +36,25 @@ APPS = {"chrome": "com.android.chrome", "youtube": "com.google.android.youtube",
 
 # buttons whose effect leaves the phone, costs money or can't be undone
 _ENDS = r"(?:e?s|ed|ing)?(?![a-z])"
-_GONE = re.compile(r"(?<![a-z])(?:delete|remove|erase|uninstall|reset|wipe|clear|discard|trash|format|hatao|मिटाएं|हटाएं|हटाएँ)"
+_GONE = re.compile(r"(?<![a-z])(?:delete|remove|erase|uninstall|bin|empty|archive|leave|exit group|turn off|reset|wipe|clear|discard|trash|format|hatao|मिटाएं|हटाएं|हटाएँ)"
                    + _ENDS, re.IGNORECASE)
 _MONEY = re.compile(r"(?<![a-z])(?:pay|buy|purchase|checkout|order|withdraw|deposit|redeem|bid|invest|sell|transfer|subscribe|donate|recharge|book|upi|भुगतान|पेमेंट)"
                     + _ENDS, re.IGNORECASE)
-_LEAVES = re.compile(r"(?<![a-z])(?:send|submit|post|share|publish|reply|forward|call|dial|record|install|update|allow|"
+_LEAVES = re.compile(r"(?<![a-z])(?:send|submit|post|repost|share|publish|reply|forward|call|dial|record|install|update|allow|"
                      r"accept|agree|grant|permit|confirm|continue|approve|authori[sz]e|answer|connect|pair|link|unlock|sign.?in|log.?in|sign.?up|register|apply|follow|unfollow|request|invit|upload|start|activate|switch on|next|like|react|vote|comment|swipe|slide|ok|yes|done|proceed|turn on|enable|disable|"
                      r"sign out|log out|block|report|join|invite|save|भेजें|कॉल|अनुमति दें|ठीक है|हाँ|हां)" + _ENDS, re.IGNORECASE)
-_SEARCH = re.compile(r"search|find|url|address.?bar|omnibox|query|खोज", re.IGNORECASE)
+_PRICE = re.compile(r"[₹$€£¥]\s?\d|\d\s?[₹€]|(?<![a-z])(?:rs\.?|inr|usd|eur)\s?\d", re.IGNORECASE)
+_LINK = re.compile(r"://|www\.|(?<![\w@])[\w-]+\.(?:com|org|net|in|io|co|app|me|info|xyz|link|ly|gl)(?!\w)", re.IGNORECASE)
+_SEARCH = re.compile(r"search|find|query", re.IGNORECASE)
+# the whole label of buttons that only move about
+_HARMLESS = re.compile(r"(?:back|navigate up|go back|close|cancel|dismiss|no|no,? thanks|not now|later|skip|got it|home|search|"
+                       r"menu|open (?:navigation )?(?:menu|drawer)|more(?: options)?|show (?:more|less)|see (?:more|all)|"
+                       r"expand|collapse|all|chats|updates|status|communities|settings|profile|library|explore|shorts|"
+                       r"play|pause|mute|unmute|full ?screen|zoom (?:in|out)|refresh|scroll \w+|previous|"
+                       r"वापस|खोजें|बंद करें)(?:,? tab(?: \d+ of \d+)?)?", re.IGNORECASE)
+_SECRET = re.compile(r"(?<![a-z])(?:[mt]?pin|password|passwd|passcode|otp|cv[vc]2?|card (?:number|no)|expiry|expiration|"
+                     r"(?:verification|security|one.?time|login|sms|auth\w*) code|\d.?digit (?:code|pin|number)|"
+                     r"account (?:number|no)|aadhaa?r|ssn|पासवर्ड|पिन)(?![a-z])", re.IGNORECASE)
 
 
 class PhoneError(Exception):
@@ -89,12 +101,17 @@ class Control:
         self.box, self.package = box, node.get("package", "")
         self.password = node.get("password") == "true"
         self.focused = node.get("focused") == "true"
-        self.field = "EditText" in node.get("class", "")
+        kind = node.get("class", "")
+        self.field = "EditText" in kind
+        self.button = bool(re.search(r"Button|Switch|Check|Toggle|Image|Chip|FloatingAction|SeekBar", kind)) \
+            or node.get("checkable") == "true"
         self.clickable = node.get("clickable") == "true" or node.get("long-clickable") == "true"
         words = [node.get("text"), node.get("content-desc"), *inside]
         self.full = " / ".join(dict.fromkeys(w.strip() for w in words if w and w.strip()))
         self.name = self.full[:160]     # for lists; every check and question takes all of it
         self.id = node.get("resource-id", "").rsplit("/", 1)[-1]
+        # named by the app itself; what a web page calls its fields has no package
+        self.own_id = self.id if node.get("resource-id", "").startswith(self.package + ":id/") else ""
         self.about = node.get("hint", "")       # not what is written in it: that is his own text
         self.hint = " ".join((self.about, self.id, self.name))
 
@@ -134,15 +151,42 @@ def read_controls(xml):
     return [c for c in found if c]
 
 
+def plain(text):
+    """What a person would read: look-alike letters and invisible ones don't hide a word."""
+    return "".join(c for c in unicodedata.normalize("NFKC", text) if unicodedata.category(c) not in ("Cf", "Cc"))
+
+
+def words_of(text):
+    """cardNumber, card_number: the words in a name made for programs."""
+    return re.sub(r"(?<=[a-z])(?=[A-Z])|_", " ", plain(text))
+
+
 def effect(control):
-    """"gone", "money", "leaves" or "unknown" when a tap there needs a yes, else ""."""
+    """"gone", "money", "leaves" or "unknown" when a tap there needs a yes, else "".
+    Buttons ask unless they are known to be harmless; of the rest (rows, tabs),
+    those with a telling word ask, and those whose words we can't read."""
     if control is None:
         return "unknown"
-    words = control.full + " / " + re.sub(r"(?<=[a-z])(?=[A-Z])|_", " ", control.id)
+    if control.field:
+        return "" if control.clickable else "unknown"       # it only gets the keyboard
+    words = plain(control.full) + " / " + words_of(control.id)
     for kind, pattern in (("gone", _GONE), ("money", _MONEY), ("leaves", _LEAVES)):
         if pattern.search(words):
             return kind
-    return "" if control.name or control.field else "unknown"     # an icon that says nothing
+    if not control.clickable or not control.full:
+        return "unknown"
+    if _PRICE.search(words):
+        return "money"
+    if _LINK.search(control.full):
+        return "leaves"
+    if control.button:
+        return "" if all(_HARMLESS.fullmatch(w) for w in plain(control.full).split(" / ")) else "unknown"
+    return "" if re.search(r"[A-Za-z\u0900-\u097F]", control.full) else "unknown"
+
+
+def searches(field):
+    """The app's own search field; an address would carry text to a stranger."""
+    return bool(_SEARCH.search(field.own_id)) and not re.search(r"://|\w\.\w|/|url", field.full + field.own_id)
 
 
 class Phone:
@@ -151,7 +195,7 @@ class Phone:
         self.serial = None
         self.scale = None               # phone pixels for one pixel of Claude's picture
         self.asked = None               # what was refused: (what, app, control's name, effect,
-                                        # text on the screen, text in its fields)
+                                        # where, text on the screen, text in its fields)
         self._yes = None                # ...and approved: (that, until)
         self.cancelled = threading.Event()
 
@@ -188,7 +232,7 @@ class Phone:
 
     # ----- what needs a yes -------------------------------------------------
 
-    def _check(self, what, control, kind, controls=()):
+    def _check(self, what, control, kind, controls=(), where=()):
         """Refuse unless the user has agreed to exactly this."""
         if not kind:
             return
@@ -196,20 +240,34 @@ class Phone:
         name = (control.full or control.id) if control else ""
         there = [c.name for c in controls or () if c.name and not c.field and not c.password][:4]
         written = [c.full for c in controls or () if c.full and c.field and not c.password]
-        this = (what, app, name, kind, " | ".join(there), " | ".join(written))
+        place = (tuple(where), control and control.box, control and control.id, self._row(control, controls))
+        this = (what, app, name, kind, place, " | ".join(there), " | ".join(written))
         yes, self._yes = self._yes, None
-        # what stands around it may change ("online", a clock), the rest may not
-        if yes and yes[0][:4] + yes[0][5:] == this[:4] + this[5:] and time.time() < yes[1]:
+
+        def same(asked):        # a clock or "online" may change meanwhile, nothing else
+            return asked[:5] + (re.sub(r"\d+|online|typing\W*|last seen[^|]*|\s+", "", asked[5], flags=re.I),) + asked[6:]
+        if yes and same(yes[0]) == same(this) and time.time() < yes[1]:
             return
         self.asked = this
         raise NeedsYes(f"{self.question()} needs the user's yes. Call confirm_phone, then do the same step again.")
 
+    @staticmethod
+    def _row(control, controls):
+        """The text beside a control: which of ten "Remove" buttons is it?"""
+        if control is None:
+            return ""
+        a, b, c, d = control.box
+        around = [o for o in controls or () if o is not control and o.full and not o.password
+                  and o.box[0] <= a and o.box[1] <= b and o.box[2] >= c and o.box[3] >= d]
+        return min(around, key=lambda o: (o.box[2] - o.box[0]) * (o.box[3] - o.box[1])).full if around else ""
+
     def question(self):
         if not self.asked:
             return ""
-        what, app, name, _, there, written = self.asked
+        what, app, name, _, place, there, written = self.asked
         return (f"On the phone: {what} {'“' + name + '”' if name else 'something without a name'}"
-                + (f" in {app}" if app else "") + (f"\nOn the screen: {there}" if there else "")
+                + (f" in {app}" if app else "") + (f"\nBeside it: {place[3]}" if place[3] else "")
+                + (f"\nOn the screen: {there}" if there else "")
                 + (f"\nWritten there: {written}" if written else ""))
 
     def allow(self, asked, seconds=60):
@@ -253,10 +311,23 @@ class Phone:
             raise PhoneError("Look at the phone first.")
         return round(float(args[x]) * self.scale), round(float(args[y]) * self.scale)
 
+    def _on_keyboard(self, controls, y):
+        """May the phone's own keyboard lie there? Android doesn't list its keys."""
+        if y < max((c.box[3] for c in controls or ()), default=0) * .5:
+            return False
+        shown = re.search(rb"mInputShown=(true|false)", self.shell("dumpsys", "input_method"))
+        return shown is None or shown[1] == b"true"
+
     def _touch(self, what, x, y):
         controls = self.controls()
         control = self._at(controls, x, y) if controls else None
-        self._check(what, control, effect(control), controls)
+        kind = effect(control) or ("unknown" if self._on_keyboard(controls, y) else "")
+        # a row below a field that is being written in (an address, a recipient) may send that text off
+        field = next((c for c in reversed(controls or ()) if c.focused), None)
+        if not kind and field and field.field and field.full and not control.field and not searches(field) \
+                and not all(_HARMLESS.fullmatch(w) for w in plain(control.full).split(" / ")):
+            kind = "leaves"
+        self._check(what, control, kind, controls, (x, y) if control is None or kind == "unknown" else ())
 
     def open_app(self, name):
         name = re.sub(r"[^a-z0-9 .]", "", name.lower()).strip()
@@ -301,20 +372,26 @@ class Phone:
             wide, high = abs(to_x - x), abs(to_y - y)
             under = [c for c in controls or () if any(
                 c.holds(x + (to_x - x) * k // 8, y + (to_y - y) * k // 8) for k in range(9))]
-            slider = any(re.search(r"slide|swipe|slider", c.full + " " + c.id, re.I) for c in under)
+            slider = any(re.search(r"slide|swipe|slider", plain(c.full) + " " + c.id, re.I) for c in under)
             aside = wide > high and control is not None and control.clickable     # archives or deletes in lists
-            if control is None or slider or aside or wide + high < 80:
-                self._check("swipe", control, effect(control) or ("leaves" if slider or aside else ""), controls)
+            short = wide + high < 80
+            if control is None or slider or aside or short:
+                self._check("swipe", control, effect(control) or ("leaves" if slider or aside else ""), controls,
+                            (x, y, to_x, to_y))
+            elif self._on_keyboard(controls, y):        # some keyboards write by swiping
+                self._check("swipe", None, "unknown", controls, (x, y, to_x, to_y))
             self.shell("input", "swipe", x, y, to_x, to_y, 300)
         elif action == "type":
             text = str(args["text"])
             if not text.isascii() or not text.isprintable():
                 raise PhoneError("Only Latin letters on one line can be typed. Press enter as a step of its own.")
-            _, focused, field = self._keyboard()
+            controls, focused, field = self._keyboard()
             if field is None:           # a space "typed" on a button presses it
                 raise PhoneError("No text field is active, or it can't be read. Tap one first.")
-            if any(c.password or re.search(r"(?<![a-z])(?:pin|password|passcode|otp|cvv|card number)(?![a-z])",
-                                           c.hint.replace("_", " "), re.I) for c in focused):
+            near = [c.full for c in controls if not c.field and len(c.full) <= 40       # its label
+                    and c.box[1] < field.box[3] + 60 and c.box[3] > field.box[1] - 200]
+            if any(c.password for c in focused) or _SECRET.search(
+                    words_of(" / ".join([c.hint for c in focused] + near))):
                 raise PhoneError("That field is for a password, PIN or card. Ask the user to type it on the phone.")
             for i in range(0, len(text), 80):
                 self.shell("input", "text", text[i:i + 80].replace(" ", "%s"))
@@ -324,7 +401,7 @@ class Phone:
                 raise PhoneError("Keys: " + ", ".join(KEYS))
             if name == "enter":             # sends the message in many apps
                 controls, focused, field = self._keyboard()
-                if field is None or not _SEARCH.search(field.id + " " + field.about):
+                if field is None or not searches(field):
                     self._check("press Enter in", focused[-1] if focused else None, "leaves", controls)
             self.shell("input", "keyevent", KEYS[name])
         else:

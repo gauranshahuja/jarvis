@@ -216,6 +216,11 @@ class OnTheScreen(unittest.TestCase):
                                ("left_click_drag", {"start_coordinate": [5, 5], "coordinate": [5, 5]}),
                                ("key", {"text": "space"}), ("key", {"text": "Return"}), ("type", {"text": " "})):
                 self.refused(screen.CommandNotAllowed, name, **args)
+            for keys in ("alt+o", "alt+Escape", "ctrl+Tab"):
+                self.refused(screen.CommandNotAllowed, "key", text=keys)
+            self.s.run("key", {"text": "Escape"})       # not enough: is the line gone?
+            self.refused(screen.CommandNotAllowed, "left_click", coordinate=[5, 5])
+            line[0] = ""
             self.s.run("key", {"text": "Escape"})
             self.s.run("left_click", {"coordinate": [5, 5]})
 

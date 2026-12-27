@@ -144,6 +144,20 @@ Run `tools\phone.bat` once: it uses Google's `adb` (`winget install Google.Platf
 - **He never types** into fields marked as password, PIN, one-time code or card.
 - It needs this PC switched on, Claude, and USB debugging on the phone. USB debugging gives this PC wide access to the phone, so switch it off when you no longer use this. iPhones can't be controlled this way.
 
+### JARVIS as an app on the Android phone itself
+
+`android/` is a separate app (Android 11 or newer) that needs no PC. Press the round button, say what you want, and Claude reads the screen, taps, swipes, types and opens apps. It has its own API key, kept encrypted on the phone, and its own monthly limit (10 dollars at first).
+
+**Install:** build the APK (below), copy it to the phone, open it there and allow the installation. The app then explains each permission it needs. Android blocks the last one, *accessibility*, for apps from outside the Play Store: open *Settings → Apps → JARVIS → ⋮ → Allow restricted settings* first.
+
+- **He asks before** anything is sent, called, paid, deleted, installed or allowed, before buttons he doesn't know, and twice for money and deleting. The question lies over the app and shows everything that would be sent. He can't press it himself. The words he knows are English and Hindi; in other languages he asks more often.
+- **He never types** into fields for passwords, PINs, codes or cards, and sends no picture of the screen while one is shown.
+- **Stop** is on the screen and in the notification while he works. He listens only after you press the button.
+- **What leaves the phone:** your words, and while he works the pictures and texts of the screen, go to Anthropic. The phone's own speech service, usually Google's, turns your voice into text.
+- He can still make mistakes. Watch him, above all in banking and shopping apps.
+
+**Build:** needs a JDK 17 and the Android SDK (platform 34). In `android/`: `gradlew assembleDebug` → `app/build/outputs/apk/debug/app-debug.apk`. `gradlew testDebugUnitTest` checks the rules without a phone.
+
 ## 🌙 Without Claude
 
 Commands work as always. A question is looked up on the web and read out as found. For talk, a small model (Qwen 3.5) runs on this PC; it is started when needed and stopped after ten quiet minutes. It uses the 2B model when about 2.3 GB of memory is free, else the 0.8B one. It is simple company, in English only, and is never asked for facts, because it makes them up.
@@ -170,6 +184,7 @@ jarvis/mind/       → brain (who answers), router (is it a command?), agent + c
 jarvis/skills/     → builtin (all voice skills), apps, reminders, proactive
 jarvis/hands/      → screen (sees, clicks, types), devices (other computers)
 jarvis/ui/         → window, hologram, phone, overlay, web/
+android/           → the app for Android phones (Kotlin)
 tools/             → install (setup.bat), connector (runs on other PCs), enrolment
 tests/             → checks, no key or microphone needed
 data/              → yours: settings, key, spending, memory, learned (git-ignored)

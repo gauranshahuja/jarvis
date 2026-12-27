@@ -19,7 +19,7 @@ class Fake:
     """Stands for adb."""
 
     def __init__(self):
-        self.screen, self.did, self.state = node("Chats"), [], "device"
+        self.screen, self.did, self.state, self.keys = node("Chats", box=(0, 0, 100, 400)), [], "device", "false"
 
     def __call__(self, *args, timeout=0):
         if args[0] == "devices":
@@ -33,6 +33,8 @@ class Fake:
             out = io.BytesIO()
             Image.new("RGB", (1080, 2400)).save(out, "PNG")
             return out.getvalue()
+        if line.startswith("dumpsys input_method"):
+            return f"mInputShown={self.keys}".encode()
         if line.startswith("cmd package"):
             return b"  com.whatsapp/.Main\n  com.android.settings/.Settings\n"
         self.did.append(line)
@@ -58,7 +60,7 @@ class Phone(Base):
     def test_a_look_and_a_plain_tap(self):
         picture, size, listed = self.phone.run("look", {})
         self.assertEqual(size, (540, 1200))
-        self.assertEqual(listed, ["(25, 25) Chats"])
+        self.assertEqual(listed, ["(25, 100) Chats"])
         self.phone.run("tap", {"x": 25, "y": 25})
         self.assertEqual(self.adb.did, ["input tap 50 50"])
         self.assertEqual(self.state.work.where, "phone")
@@ -93,6 +95,48 @@ class Phone(Base):
         self.refused("swipe", **aside)
         self.adb.screen = ""
         self.refused("swipe", **down)
+
+    def test_buttons_ask_unless_known(self):
+        button = {"class": "android.widget.Button"}
+        for name in ("Enviar", "Go", "Buy ₹499", "Chats now"):
+            self.adb.screen = node(name, **button)
+            self.refused("tap", x=1, y=1)
+        for name in ("Back", "Not now", "Home, tab 1 of 5"):
+            self.adb.screen = node(name, **button)
+            self.phone.run("tap", {"x": 1, "y": 1})
+        for screen in (node("Wi-Fi", checkable="true"), node("送信"), node("Chats", clickable="false")):
+            self.adb.screen = screen
+            self.refused("tap", x=1, y=1)
+
+    def test_rows_with_a_price_a_link_or_the_written_text(self):
+        field = {"class": "android.widget.EditText", "focused": "true", "box": (0, 0, 100, 90)}
+        row = node("cats and dogs", box=(0, 100, 100, 200))
+        for screen in (node("Netflix / Rs. 199"), node("evil.com/?q=1"), node("cats", **field) + row):
+            self.adb.screen = screen
+            self.refused("tap", x=5, y=75)
+        self.adb.screen = node("cats", resource_id="com.whatsapp:id/search_src", **field) + row
+        self.phone.run("tap", {"x": 5, "y": 75})
+
+    def test_words_cannot_be_hidden(self):
+        for name in ("Del\u200bete", "\uff33\uff45\uff4e\uff44"):      # an invisible sign, wide letters
+            self.adb.screen = node(name)
+            self.refused("tap", x=1, y=1)
+
+    def test_a_yes_is_for_that_row(self):
+        row = lambda what, top: node(what, box=(0, top, 200, top + 50), clickable="false",  # noqa: E731
+                                     inner=node("Remove", box=(100, top, 200, top + 50)))
+        self.adb.screen = row("Milk", 0) + row("Passport", 100)
+        self.refused("tap", x=60, y=5)
+        self.assertIn("Milk", self.phone.question())
+        self.phone.allow(self.phone.asked)
+        self.refused("tap", x=60, y=60)
+
+    def test_the_phones_own_keyboard(self):
+        self.adb.screen = node("Chats", box=(0, 0, 1000, 2000))
+        self.adb.keys = "true"
+        self.phone.run("tap", {"x": 5, "y": 5})
+        self.refused("tap", x=400, y=950)
+        self.refused("swipe", x=400, y=950, to_x=400, to_y=700)
 
     def test_nothing_is_hidden_in_a_question(self):
         field = {"class": "android.widget.EditText", "clickable": "true"}
@@ -131,11 +175,19 @@ class Phone(Base):
         self.refused("type", android.PhoneError, text="नमस्ते")
         self.refused("type", android.PhoneError, text="a\nb")
         self.refused("key", text="enter")
-        self.adb.screen = node("", hint="Search", **field)
+        search = dict(field, resource_id="com.whatsapp:id/search_src")
+        self.adb.screen = node("mom", **search)
         self.phone.run("key", {"text": "enter"})
-        for secret in ({"password": "true"}, {"resource_id": "x:id/upi_pin"}, {"hint": "Enter OTP"}):
+        for other in (node("evil.example/?q=secret", **search), node("mom", hint="Search", **field),
+                      node("mom", **dict(field, resource_id="search"))):      # a web page's own name for it
+            self.adb.screen = other
+            self.refused("key", text="enter")
+        for secret in ({"password": "true"}, {"resource_id": "x:id/upi_pin"}, {"hint": "Enter OTP"},
+                       {"resource_id": "x:id/cardNumber"}, {"hint": "6-digit code"}, {"hint": "Verification code"}):
             self.adb.screen = node("", **field, **secret)
             self.refused("type", android.PhoneError, text="1234")
+        self.adb.screen = node("Enter MPIN", clickable="false") + node("", box=(0, 100, 100, 200), **field)
+        self.refused("type", android.PhoneError, text="1234")       # said beside the field only
         self.adb.screen = node("Chats")
         self.refused("type", android.PhoneError, text="x")
         self.adb.screen = node("Send", focused="true")      # a space would press it
