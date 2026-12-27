@@ -94,8 +94,8 @@ object Rules {
         "(?<![a-z])(?:[mt]?pin|password|passwd|passcode|otp|cv[vc]2?|card (?:number|no)|expiry|expiration|" +
             "(?:verification|security|one.?time|login|sms|auth\\w*) code|\\d.?digit (?:code|pin|number)|" +
             "account (?:number|no)|aadhaa?r|ssn|पासवर्ड|पिन)(?![a-z])", RegexOption.IGNORE_CASE)
-    // letters that pass for others: Greek, Cyrillic, small capitals, loose accents
-    private val lookalike = Regex("[\\u0250-\\u02AF\\u0300-\\u036F\\u0370-\\u058F\\u13A0-\\u13FF\\u1D00-\\u1DBF]")
+    // any letter but plain Latin and Devanagari may pass for another one
+    private val lookalike = Regex("[\\p{L}\\p{M}&&[^A-Za-z\\u0900-\\u097F]]")
     private val readable = Regex("[A-Za-z\\u0900-\\u097F]")
     private val grants = Regex("packageinstaller|permissioncontroller|com\\.android\\.vending")
 

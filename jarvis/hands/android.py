@@ -45,8 +45,6 @@ _LEAVES = re.compile(r"(?<![a-z])(?:send|submit|post|repost|share|publish|reply|
                      r"sign out|log out|block|report|join|invite|save|भेजें|कॉल|अनुमति दें|ठीक है|हाँ|हां)" + _ENDS, re.IGNORECASE)
 _PRICE = re.compile(r"[₹$€£¥]\s?\d|\d\s?[₹€]|(?<![a-z])(?:rs\.?|inr|usd|eur)\s?\d", re.IGNORECASE)
 _LINK = re.compile(r"://|www\.|(?<![\w@])[\w-]+\.(?:com|org|net|in|io|co|app|me|info|xyz|link|ly|gl)(?!\w)", re.IGNORECASE)
-# letters that pass for others: Greek, Cyrillic, small capitals, loose accents
-_LOOKALIKE = re.compile("[\u0250-\u02af\u0300-\u036f\u0370-\u058f\u13a0-\u13ff\u1d00-\u1dbf]")
 _SEARCH = re.compile(r"search|find|query", re.IGNORECASE)
 # the whole label of buttons that only move about
 _HARMLESS = re.compile(r"(?:back|navigate up|go back|close|cancel|dismiss|no|no,? thanks|not now|later|skip|got it|home|search|"
@@ -161,6 +159,11 @@ def plain(text):
     return "".join(c for c in unicodedata.normalize("NFKC", text) if unicodedata.category(c) not in ("Cf", "Cc"))
 
 
+def odd(text):
+    """Any letter but plain Latin and Devanagari may pass for another one."""
+    return any(unicodedata.category(c)[0] in "LM" and not c.isascii() and not "\u0900" <= c <= "\u097f" for c in text)
+
+
 def words_of(text):
     """cardNumber, card_number: the words in a name made for programs."""
     return re.sub(r"(?<=[a-z])(?=[A-Z])|_", " ", plain(text))
@@ -187,8 +190,17 @@ def effect(control, covered=True):
         return "leaves"
     if (control.button or not covered) and not control.switch:
         return "" if all(_HARMLESS.fullmatch(w) for w in plain(control.full).split(" / ")) else "unknown"
-    return "unknown" if control.switch or _LOOKALIKE.search(plain(control.full)) \
+    return "unknown" if control.switch or odd(plain(control.full)) \
         or not re.search(r"[A-Za-z\u0900-\u097F]", control.full) else ""
+
+
+def secret(controls, field):
+    """Is that field for a password, PIN, code or card, by its own names or its label?"""
+    own = [c for c in controls if c.focused or c is field]
+    near = [c.full for c in controls if not c.field and len(c.full) <= 40
+            and c.box[1] < field.box[3] + 60 and c.box[3] > field.box[1] - 200]
+    return any(c.password for c in own) or bool(_SECRET.search(
+        words_of(" / ".join([w for c in own for w in (c.about, c.id)] + near))))
 
 
 def searches(field):
@@ -200,7 +212,6 @@ class Phone:
     def __init__(self, work=None):
         self.work = work
         self.serial = None
-        self.covered = True             # is it in a language whose words we know?
         self.scale = None               # phone pixels for one pixel of Claude's picture
         self.asked = None               # what was refused: (what, app, control's name, effect,
                                         # where, text on the screen, text in its fields)
@@ -226,8 +237,6 @@ class Phone:
         if len(ready) > 1:
             raise PhoneError("More than one phone is connected. Leave only one.")
         self.serial = ready[0]
-        language = self.shell("settings", "get", "system", "system_locales").strip().lower()
-        self.covered = not language or language.startswith((b"en", b"hi", b"null"))
 
     def shell(self, *words, timeout=20):
         """Each word reaches the phone as one word, whatever it contains."""
@@ -248,7 +257,7 @@ class Phone:
             return
         app = control.package if control else ""
         name = (control.full or control.id) if control else ""
-        there = [c.name for c in controls or () if c.name and not c.field and not c.password]
+        there = [c.full for c in controls or () if c.full and not c.field and not c.password]
         there = [t for i, t in enumerate(there) if i < 4 or _PRICE.search(t)]
         written = [c.full for c in controls or () if c.full and c.field and not c.password]
         place = (tuple(where), control and control.box, control and control.id, self._row(control, controls))
@@ -303,8 +312,12 @@ class Phone:
 
     def look(self):
         from PIL import Image
+        controls = self.controls() or []
         picture = Image.open(io.BytesIO(self.shell("screencap", "-p", timeout=25)))
         picture.load()
+        hidden = [c for c in controls if c.password or c.field and secret(controls, c)]
+        if hidden:                      # no picture of a screen with something secret on it
+            picture = Image.new("RGB", picture.size)
         shrink = min(1.0, LONG_EDGE / max(picture.size))
         self.scale = 1 / shrink
         small = picture.convert("RGB").resize([max(1, round(n * shrink)) for n in picture.size])
@@ -313,11 +326,10 @@ class Phone:
         if self.work:
             self.work.picture, self.work.version = out.getvalue(), self.work.version + 1
         listed = []
-        for c in self.controls() or ():
+        for c in controls:
             if (c.name or c.id) and c.clickable and len(listed) < 80:
                 x, y = c.middle
-                secret = "(secret, not shown)" if c.password or c.field and _SECRET.search(words_of(c.about + " / " + c.id)) else ""
-                listed.append(f"({round(x * shrink)}, {round(y * shrink)}) {secret or c.name or c.id}")
+                listed.append(f"({round(x * shrink)}, {round(y * shrink)}) {"(secret, so the picture is black)" if c in hidden else c.name or c.id}")
         return out.getvalue(), small.size, listed
 
     def _point(self, args, x="x", y="y"):
@@ -332,9 +344,18 @@ class Phone:
         shown = re.search(rb"mInputShown=(true|false)", self.shell("dumpsys", "input_method"))
         return shown is None or shown[1] == b"true"
 
+    def _covered(self):
+        """Is the phone in a language whose words we know? It may change at any time."""
+        for ask in (("settings", "get", "system", "system_locales"), ("getprop", "persist.sys.locale"),
+                    ("getprop", "ro.product.locale")):
+            language = self.shell(*ask).strip().lower()
+            if language and language != b"null":
+                return re.match(rb"(?:en|hi)(?![a-z])", language) is not None
+        return False
+
     def _touched(self, control, controls, y):
         """What a touch there does: effect(), and what only the rest of the screen tells."""
-        kind = effect(control, self.covered) or ("unknown" if self._on_keyboard(controls, y) else "")
+        kind = effect(control) or effect(control, self._covered()) or ("unknown" if self._on_keyboard(controls, y) else "")
         # a row below a field that is being written in (an address, a recipient) may send that text off
         field = next((c for c in reversed(controls or ()) if c.focused), None)
         if not kind and field and field.field and field.full and not control.field and not searches(field) \
@@ -410,10 +431,7 @@ class Phone:
             controls, focused, field = self._keyboard()
             if field is None:           # a space "typed" on a button presses it
                 raise PhoneError("No text field is active, or it can't be read. Tap one first.")
-            near = [c.full for c in controls if not c.field and len(c.full) <= 40       # its label
-                    and c.box[1] < field.box[3] + 60 and c.box[3] > field.box[1] - 200]
-            if any(c.password for c in focused) or _SECRET.search(
-                    words_of(" / ".join([c.hint for c in focused] + near))):
+            if secret(controls, field) or any(_SECRET.search(words_of(c.hint)) for c in focused):
                 raise PhoneError("That field is for a password, PIN or card. Ask the user to type it on the phone.")
             for i in range(0, len(text), 80):
                 self.shell("input", "text", text[i:i + 80].replace(" ", "%s"))

@@ -38,6 +38,8 @@ class Fake:
             return f"mInputShown={self.keys}".encode()
         if line.startswith("settings get"):
             return self.language
+        if line.startswith("getprop"):
+            return b""
         if line.startswith("cmd package"):
             return b"  com.whatsapp/.Main\n  com.android.settings/.Settings\n"
         self.did.append(line)
@@ -137,14 +139,26 @@ class Phone(Base):
             self.adb.screen = screen
             self.refused("tap", x=1, y=1)
         self.adb.screen, self.adb.language = node("Supprimer"), b"fr-FR\n"
-        self.phone.serial = None
+        self.refused("tap", x=1, y=1)
+        self.adb.language = b""      # not known is not covered
+        self.adb.screen = node("Rahul")
         self.refused("tap", x=1, y=1)
 
     def test_what_is_in_a_secret_field_is_not_listed(self):
         self.adb.screen = node("Row", inner=node("481516", hint="Enter OTP", **{"class": "android.widget.EditText"}))
         listed = " ".join(self.phone.run("look", {})[2])
-        self.assertIn("not shown", listed)
+        self.assertIn("secret", listed)
         self.assertNotIn("481516", listed)
+
+    def test_a_label_beside_a_field_makes_it_secret(self):
+        self.adb.screen = node("Enter OTP", clickable="false") + node(
+            "481516", box=(0, 110, 100, 200), **{"class": "android.widget.EditText"})
+        self.assertNotIn("481516", " ".join(self.phone.run("look", {})[2]))
+
+    def test_the_question_has_a_long_text_with_its_price(self):
+        self.adb.screen = node("x " * 200 + "Total 99 INR 99", box=(0, 300, 100, 400), clickable="false") + node("Pay")
+        self.refused("tap", x=1, y=1)
+        self.assertIn("INR 99", self.phone.question())
 
     def test_words_cannot_be_hidden(self):
         for name in ("Del\u200bete", "\uff33\uff45\uff4e\uff44"):      # an invisible sign, wide letters

@@ -112,6 +112,8 @@ class RulesTest {
     @Test fun switchesAndLookalikesAsk() {
         assertEquals("unknown", Rules.effect(c("Wi-Fi").copy(switch = true)))
         assertEquals("unknown", Rules.effect(c("D\u0435l\u0435te")))         // Cyrillic е
+        assertEquals("unknown", Rules.effect(c("De\u0142ete")))
+        assertEquals("", Rules.effect(c("राहुल 😀")))
         assertEquals("unknown", Rules.effect(c("\u1D05\u1D07ʟᴇᴛᴇ now")))
         Rules.covered = false
         try {
