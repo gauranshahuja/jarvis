@@ -235,6 +235,10 @@ def open_settings(root, state, brain, kit):
     hindi_var = tk.BooleanVar(win, value=cfg.get("lang", "en") == "hi")
     kit.switch(page, "Reply in Hinglish", hindi_var).pack(fill="x", pady=px(5))
     bridge_var = switch("Phone and other PCs can connect", "bridge_enabled", False)
+    desk_var = switch("He lives on the desktop", "desktop_mode", False)
+    from jarvis import autostart
+    start_var = tk.BooleanVar(win, value=autostart.enabled())
+    kit.switch(page, "Start with Windows", start_var).pack(fill="x", pady=px(5))
 
     if bridge_var.get():
         from jarvis.ui import phone as bridge
@@ -272,11 +276,19 @@ def open_settings(root, state, brain, kit):
             anthropic_api_key=key_var.get().strip(), ai_model=model_var.get(),
             monthly_budget_usd=limit, agent_enabled=agent_var.get(),
             screen_control=screen_var.get(), bridge_enabled=bridge_var.get(),
-            lang="hi" if hindi_var.get() else "en",
+            lang="hi" if hindi_var.get() else "en", desktop_mode=desk_var.get(),
             secret_word=secret_var.get().strip().lower() or "override protocol")
         save_config(new)
         state.lang = new["lang"]
         brain.reload_settings()
+        from jarvis.ui.hologram import of
+        try:
+            if start_var.get() != autostart.enabled():
+                autostart.set_enabled(start_var.get())
+            of(brain).on_desktop(desk_var.get())
+        except OSError as e:
+            status.config(text=f"Saved, but: {e}", fg=WARN)
+            return
         if agent_var.get() and not new["anthropic_api_key"]:
             status.config(text="Saved. Claude still needs an API key.", fg=WARN)
         elif restart:
@@ -359,9 +371,10 @@ def run(state, brain, auth=None):
     settings_link = kit.link(foot, "Settings",
                              lambda: open_settings(root, state, brain, kit), GOLD)
 
+    corner = f"+{root.winfo_screenwidth() - px(W + 24)}+{root.winfo_screenheight() - px(H + 90)}"
     began = time.time()
     see = {"level": 0.0, "colour": IDLE, "history": None, "budget": 0.0,
-           "working": False, "overlay": None, "question": "", "ask": None}
+           "working": False, "overlay": None, "needed": time.time(), "aside": False, "question": "", "ask": None}
 
     def ask(question):
         """Show word for word what a yes would allow; "" takes it away."""
@@ -374,11 +387,19 @@ def run(state, brain, auth=None):
         w.title("JARVIS: say yes to allow this")
         w.attributes("-topmost", True)
         _dark_title_bar(w)
+        lines = sum(1 + len(x) // 78 for x in question.split("\n"))
+        if lines > 24:
+            kit.label(w, f"{lines} lines. Scroll to read all of it before you say yes.", 14, WARN,
+                      anchor="w").pack(fill="x", padx=px(18), pady=(px(12), 0))
         words = tk.Text(w, bg=INK, fg=TEXT, bd=0, highlightthickness=0, wrap="word", width=78,
-                        height=min(26, 2 + sum(1 + len(x) // 78 for x in question.split("\n"))),
+                        height=min(26, 2 + lines),
                         font=("Consolas", -px(13)), padx=px(18), pady=px(14))
         words.insert("1.0", question)
         words.config(state="disabled")
+        if lines > 24:
+            slide = tk.Scrollbar(w, command=words.yview)
+            slide.pack(side="right", fill="y")
+            words.config(yscrollcommand=slide.set)
         words.pack(fill="both", expand=True)
 
     def tick():
@@ -420,6 +441,24 @@ def run(state, brain, auth=None):
                 print("screen frame:", e)
         if see["working"] and see["overlay"]:
             see["overlay"].show((state.work.steps or ["Starting"])[-1])
+        # ----- he lives on the desktop: this window only comes when it is needed -----
+        if state.on_desktop and not see["working"]:
+            from jarvis.ui import desktop
+            x, y = root.winfo_pointerxy()
+            over = not see["aside"] and 0 <= x - root.winfo_rootx() < root.winfo_width() \
+                and -px(32) <= y - root.winfo_rooty() < root.winfo_height()
+            if state.problem or state.status == "loading" or over or more.winfo_ismapped() \
+                    or (state.awake and not desktop.in_front()):
+                see["needed"] = now
+            if see["aside"] and see["needed"] == now:
+                see["aside"] = False
+                root.geometry(corner)
+            elif not see["aside"] and now - see["needed"] > 4:
+                see["aside"] = True         # out of sight, not hidden: coming back from
+                root.geometry("+-9000+-9000")   # that would take the keyboard from you
+        elif see["aside"] and not see["working"]:
+            see["aside"] = False
+            root.geometry(corner)
         # ----- now and then -----
         if now - see["budget"] > 3:
             see["budget"] = now

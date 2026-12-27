@@ -21,7 +21,9 @@ import base64
 import ctypes
 import io
 import math
+import os
 import re
+import shutil
 import threading
 import time
 from ctypes import wintypes
@@ -34,6 +36,8 @@ TAKEOVER = 60                           # mouse moved this far by someone else
 MAX_WAIT = 30
 
 _user = ctypes.WinDLL("user32", use_last_error=True)
+_user.WindowFromPoint.argtypes, _user.WindowFromPoint.restype = (wintypes.POINT,), wintypes.HWND
+_user.GetAncestor.argtypes, _user.GetAncestor.restype = (wintypes.HWND, wintypes.UINT), wintypes.HWND
 
 
 class TakenOver(Exception):
@@ -157,8 +161,8 @@ LAUNCHERS = FILE_WINDOWS + ("#32770", "Windows.UI.Core.CoreWindow", "Shell_TrayW
                             "XamlExplorerHostIslandWindow")
 _STARTS = re.compile(r"\b(?:powershell|pwsh|cmd|wscript|cscript|mshta|rundll32|regsvr32|"
                      r"msiexec|certutil|bitsadmin|wmic|schtasks|reg|bash|wsl|python\w*|"
-                     r"node|conhost|wt|curl|shutdown)(?:\.exe)?\b|\\\\|://|"
-                     r"\.(?:bat|cmd|ps1|vbs|js|hta|scr|msi)\b", re.IGNORECASE)
+                     r"node|conhost|wt|curl|shutdown)(?:\.exe)?\b|\\\\|://|%|"
+                     r"\.(?:bat|cmd|com|exe|pif|ps1|vbs|vbe|js|jse|wsf|hta|scr|msi|msc|cpl|lnk|url|jar)\b", re.IGNORECASE)
 _DELETE_NAME = re.compile(r"\s*(?:permanently )?(?:delete|erase|empty recycle bin|"
                           r"empty trash|move to (?:trash|bin|recycle bin)|हटाएँ|हटाएं)(?!\w)",
                           re.IGNORECASE)
@@ -176,7 +180,7 @@ def _automation():
 
 def name_at(point=None):
     """What Windows calls the control at a share of the display, or the one
-    with the keyboard when `point` is None. "" when it can't tell."""
+    with the keyboard when `point` is None. None when it can't tell."""
     try:
         ui = _automation()
         if point is None:
@@ -186,7 +190,59 @@ def name_at(point=None):
             int(point[1] * _user.GetSystemMetrics(1)))).CurrentName or ""
     except Exception as e:
         print("name of the control:", type(e).__name__, e)
-        return ""
+        return None
+
+
+def typed_text():
+    """What stands in the text field with the keyboard: "" when the keyboard is
+    not in a text field, None when Windows can't tell."""
+    try:
+        import comtypes.client
+        ui = _automation()
+        field = ui.GetFocusedElement()
+        if field.CurrentControlType not in (50003, 50004, 50030):   # list box with text, edit, document
+            return ""
+        module = comtypes.client.GetModule("UIAutomationCore.dll")
+        return field.GetCurrentPattern(10002).QueryInterface(
+            module.IUIAutomationValuePattern).CurrentValue or ""
+    except Exception as e:
+        print("text of the field:", type(e).__name__, e)
+        return None
+
+
+def _registered(word):
+    """Does Windows start a program by this name although it is not on the PATH?"""
+    import winreg
+    for hive in (winreg.HKEY_CURRENT_USER, winreg.HKEY_LOCAL_MACHINE):
+        try:
+            winreg.CloseKey(winreg.OpenKey(
+                hive, rf"Software\Microsoft\Windows\CurrentVersion\App Paths\{word}.exe"))
+            return True
+        except OSError:
+            pass
+    return False
+
+
+def starts_something(line):
+    """Could this line, entered where programs are started, run a command? A
+    folder, a file name and the bare name of a program can't."""
+    line = line.strip()
+    if line.replace("/", "\\").startswith("\\\\"):
+        return True             # before touching it: only looking would sign in there
+    if re.match(r"[A-Za-z]:[\\/]", line) and os.path.isdir(line):
+        return False
+    if _STARTS.search(line) or len(line) > 200 or re.search(r"[/|<>\"\n]", line):
+        return True
+    words = line.split()
+    return len(words) > 1 and (any(re.match(r"-+\w", w) for w in words[1:])
+                               or bool(shutil.which(words[0])) or _registered(words[0]))
+
+
+def window_class_at(point):
+    p = wintypes.POINT(int(point[0] * _user.GetSystemMetrics(0)), int(point[1] * _user.GetSystemMetrics(1)))
+    name = ctypes.create_unicode_buffer(128)
+    _user.GetClassNameW(_user.GetAncestor(_user.WindowFromPoint(p), 2), name, 128)
+    return name.value
 
 
 def menu_open():
@@ -299,7 +355,7 @@ class Screen:
             mark = self._move(args["coordinate"])
         else:
             mark = self._cursor()
-        if button == "left" and _DELETE_NAME.match(name_at(mark)):
+        if button == "left" and self._says_delete(mark):
             self._use_approval(asked_again=True)
         down, up = BUTTONS[button]
         with self._holding(args.get("text")):
@@ -344,6 +400,21 @@ class Screen:
                 "Deleting needs the user's approval, once for each deletion. "
                 "Call confirm_delete first.")
 
+    @staticmethod
+    def _says_delete(point=None):
+        """Is the control there (or the one with the keyboard) called Delete? When
+        Windows can't say, yes wherever files are deleted: that costs a question."""
+        name = name_at(point)
+        if name is not None:
+            return bool(_DELETE_NAME.match(name))
+        where = window_class_at(point) if point else front_window_class()
+        return where in LAUNCHERS or menu_open()
+
+    @staticmethod
+    def _on_the_bin(point):
+        name = name_at(point)
+        return name is None or bool(_BIN_NAME.match(name))
+
     def _check_delete(self, codes):
         """Refuses keys that delete without approval. True when they delete."""
         held, front = set(codes), front_window_class()
@@ -352,7 +423,7 @@ class Screen:
                 delete or {0x11, 0x44} <= held):
             self._use_approval()
             return True
-        if codes[-1] in (0x0D, 0x20) and _DELETE_NAME.match(name_at()) \
+        if codes[-1] in (0x0D, 0x20) and self._says_delete() \
                 or codes == [0x44] and front in FILE_WINDOWS and menu_open():
             self._use_approval(asked_again=True)    # Enter on it, or D in the menu
             return True
@@ -377,13 +448,25 @@ class Screen:
         if _STARTS.search(self._typed):
             raise CommandNotAllowed("Starting a command from here is not allowed. Use "
                                     "run_powershell, which asks the user when needed.")
-        if 0x0D in codes or 0x1B in codes or "\n" in text:
+        if 0x0D in codes:           # what is really there, pasted or typed out of order
+            line = typed_text()
+            if line is None or starts_something(line):
+                raise CommandNotAllowed("Enter is not allowed here: the line could start a command, "
+                                        "or can't be read. Use jarvis_skill to open a program, or "
+                                        "run_powershell, which asks the user when needed.")
+        if 0x0D in codes or 0x1B in codes:
             self._typed = ""
 
     def _type(self, text):
-        for line_no, line in enumerate(text.replace("\r\n", "\n").split("\n")):
-            if line_no:
+        for line_no, line in enumerate(re.split(r"\r\n|\r|\n", text)):
+            if line_no:             # an Enter like any other: the window may have changed
+                self._check_command(codes=[0x0D])
+                self._check_delete([0x0D])
                 _send(_key(0x0D), _key(0x0D, up=True))
+            if line and menu_open():
+                raise ValueError("A menu is open, where letters choose commands. Close it first.")
+            if " " in line:
+                self._check_delete([0x20])      # presses a button that has the keyboard
             for i in range(0, len(line), 20):
                 self._check_hands()
                 units = line[i:i + 20].encode("utf-16-le")
@@ -431,15 +514,15 @@ class Screen:
         elif name == "mouse_move":
             self.work.step("Move the mouse", self._move(args["coordinate"]))
         elif name in ("left_mouse_down", "left_mouse_up"):
-            under = name_at(self._cursor())
-            if name.endswith("up") and _BIN_NAME.match(under):
+            under = self._cursor()
+            if name.endswith("up") and self._on_the_bin(under):
                 self._use_approval()
-            elif name.endswith("down") and _DELETE_NAME.match(under):
+            elif name.endswith("down") and self._says_delete(under):
                 self._use_approval(asked_again=True)
             _send(_mouse(BUTTONS["left"][name.endswith("up")]))
             self.work.step("Hold the button" if name.endswith("down") else "Let go")
         elif name == "left_click_drag":
-            if _BIN_NAME.match(name_at(self._share(args["coordinate"]))):
+            if self._on_the_bin(self._share(args["coordinate"])):
                 self._use_approval()
             with self._holding(args.get("text")):
                 self._move(args["start_coordinate"])

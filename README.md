@@ -66,6 +66,7 @@ A skill answers only when the whole sentence is that command, so ordinary talk n
 | `what's the capital of japan` / any question | Looks it up, reads the answer aloud |
 | `system status` / `battery` / `diagnostics` | Spoken CPU / RAM / battery report |
 | `open the hologram` | 3D screen you move with your hands |
+| `live on the desktop` / `leave the desktop` | he and the PC's details as your wallpaper |
 | `how much have I spent` | This month's Claude cost and limit |
 | `magic mode` / `iron man` / `doctor strange` | **Fullscreen cinematic hand-magic** ✨ |
 | `hand tracking` / `virtual mouse` | Hand becomes the mouse |
@@ -90,6 +91,12 @@ Say **"Jarvis, show yourself"** or press *Hologram*. A metal core in glowing vap
 
 Press the hand button to use the webcam: pinch to grab, flick to throw, pinch with both hands to resize. The camera picture never leaves the browser. Put `.stl` files in `models\\` to look at them.
 
+## 🖥️ On the desktop
+
+Say **"Jarvis, live on the desktop"** (or *"desktop par aao"*), or switch on *He lives on the desktop* in Settings. He then stands where the wallpaper is, behind your icons, with the PC's details beside him: time, Windows, graphics, processor, memory, storage, network, battery, the busiest programs and this month's Claude cost. He rests small until you say **"Jarvis"**; if a window is in the way, his small window comes up in the corner and leaves again. While a window covers the desktop he draws nothing. Your own wallpaper is not changed: *"leave the desktop"* (*"desktop se hato"*) brings it back.
+
+The picture is drawn by Microsoft Edge or Chrome in a profile of its own (about 500 MB of memory). *Start with Windows* in Settings starts him when you sign in.
+
 ## 🔐 Security
 
 - **Voice lock** — install it with `setup.bat --voice-lock` (large: it needs PyTorch), then run `tools\enroll.bat` once; JARVIS builds a 256-number voiceprint and from then on obeys *only* your voice (in testing: owner matched 0.99, others rejected at 0.45).
@@ -107,9 +114,9 @@ Say **"override protocol"** to open Settings and paste a **Claude API key**. Wit
 **Agent mode** (a switch in Settings) lets Claude act instead of only answer: *"open notepad and type my shopping list"*, *"find out why my disk is full"*. He can use the voice skills, PowerShell, web search, your other computers, and the screen itself.
 
 - **He uses the screen** like a person: he takes screenshots, clicks and types. An amber frame shows when he is doing it, and the hologram and phone page show what he sees. **Move the mouse and he stops.** Screenshots are sent to the Claude API. Only the main display is used, and programs running as administrator can't be clicked.
-- **Commands** run by themselves only when they are known to do nothing but read (`Get-Process`, `Get-ChildItem`, ...). Every other command needs one "yes", and so does reading files that usually hold passwords or keys. A window (and the phone page) shows the exact command, because Claude's own description of it could be wrong. The rule is `decide()` in `jarvis\mind\policy.py`.
+- **Commands** run by themselves only when they are known to do nothing but read (`Get-Process`, `Get-ChildItem`, ...). Every other command needs one "yes", and so does reading files that usually hold passwords or keys, or files the command does not name plainly (`*.json`). A window (and the phone page) shows the exact command, because Claude's own description of it could be wrong. The rule is `decide()` in `jarvis\mind\policy.py`.
 - **Deleting** needs your "yes" twice, and that covers one deletion. It is recognised from the command (`Remove-Item`, `rm`, `drop table`, ...), the Delete key or Ctrl+D in Explorer, a button or menu item called *Delete*, and a drop on the Recycle Bin. A program or script that deletes under another name asks once, like any command; on the screen, a delete button with only a picture may not be recognised.
-- **On the screen** he can't type into a terminal or the Run box. Other clicks and typing do not ask, so watch him the first few times.
+- **On the screen** he can't type into a terminal or the Run box, or enter a line in Explorer or Start that could start a command. Other clicks and typing do not ask, so watch him the first few times.
 - **What he keeps:** a new skill always needs a "yes". A fact or phrase needs one when he has read a page, file or screen in that conversation, since the idea may have come from there.
 - **The budget** (`jarvis\mind\budget.py`): before each call, the most it could cost is added to what was spent. If that passes the monthly limit, the call is not made. One request that reaches $3 asks before it carries on. This counts JARVIS's own calls only, so set the same limit in the [Claude Console](https://platform.claude.com/spending/spend-limits) as a second lock.
 
@@ -127,7 +134,7 @@ Say **"override protocol"** to open Settings and paste a **Claude API key**. Wit
 Switch on *Phone and other PCs can connect* in Settings and restart. JARVIS then answers on this PC and on its [Tailscale](https://tailscale.com) address, not on the ordinary Wi-Fi address, where others could read the token. So install Tailscale on this PC and on the phone or other computer first. (`"bridge_host": "0.0.0.0"` in `data\config.json` opens it to the whole network, unencrypted. Not advised.)
 
 - **Phone:** open the address shown in Settings and enter the phone token. Whoever has that token controls this PC. Browsers allow the microphone only on `https` pages; on the plain address, use the keyboard's dictation key. `tailscale serve 8765` gives the laptop an `https` address.
-- **Another computer** (Windows, Linux, Mac): copy `tools\connector.py` there and run `python connector.py`. It asks for the address and the *device* token, shows every command it runs, and stops when you close it. It connects only over `https` or Tailscale. The first computer to use a name keeps it; to free a name, remove it under `"devices"` in `data\config.json`. Then: *"Jarvis, restart nginx on ubuntu"*.
+- **Another computer** (Windows, Linux, Mac): copy `tools\connector.py` there and run `python connector.py`. It asks for the address and the *device* token, shows every command it runs, and stops when you close it. It connects only over `https`: run `tailscale serve --bg 8765` on the laptop and use the address that shows. The first computer to use a name keeps it; to free a name, remove it from `data\devices.json`. Then: *"Jarvis, restart nginx on ubuntu"*.
 
 ## 🌙 Without Claude
 

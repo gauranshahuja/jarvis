@@ -559,16 +559,37 @@ class HologramScreen(Skill):
     help = "open the hologram — 3D screen you move with your hands"
 
     def run(self, text, toks):
-        holo = getattr(self.ctx, "holo", None)
-        if holo is None:
-            from jarvis.ui.hologram import Hologram
-            holo = self.ctx.holo = Hologram(self.ctx.state, self.ctx.brain)
+        from jarvis.ui.hologram import of
         try:
-            holo.open()
+            of(self.ctx.brain).open()
         except OSError as e:
             print("hologram:", e)
             return "I can't open the hologram screen, sir. Its port is in use."
         return "The hologram is in your browser, sir."
+
+
+class OnDesktop(Skill):
+    """Live behind the desktop icons, with the PC's details beside him (ui/desktop.py)."""
+    name = "desktop_mode"
+    priority = 5
+    COME = ("live on the desktop", "stay on the desktop", "come to the desktop", "desktop mode", "desktop mode on",
+            "show system details", "system details", "desktop par aao", "desktop par raho", "desktop pe aao")
+    GO = ("leave the desktop", "desktop mode off", "go away from the desktop", "desktop se hato", "desktop se jao")
+    triggers = COME + GO
+    help = "live on the desktop, with system details; 'leave the desktop' ends it"
+
+    def run(self, text, toks):
+        from jarvis.core import load_config, save_config
+        from jarvis.ui.hologram import of
+        on = not {"leave", "off", "away", "hato", "jao"} & set(toks)
+        try:
+            of(self.ctx.brain).on_desktop(on)
+        except OSError as e:
+            print("desktop:", e)
+            return "I can't get onto the desktop, sir. My port is in use."
+        save_config({**load_config(), "desktop_mode": on})
+        return reply2("I'll be on your desktop, sir. Just say my name.", "Desktop par aa raha hoon, sir. Bas naam lijiye.") \
+            if on else reply2("The desktop is yours again, sir.", "Desktop khaali kar diya, sir.")
 
 
 class Improve(Skill):
@@ -823,7 +844,7 @@ class System(Skill):
 
 def build_skills(ctx):
     return [s(ctx) for s in (
-        Secret, Improve, Spending, HologramScreen, Powers, OpenApp, CloseApp, WebSearch, VolumeMedia,
+        Secret, Improve, Spending, HologramScreen, OnDesktop, Powers, OpenApp, CloseApp, WebSearch, VolumeMedia,
         Screenshot, TypeText, Timer, Calc, Notes, QuestionLog, TimeDate,
         Weather, Games, SystemInfo, FaceID, Repeat, VoiceSpeed, Proactivity,
         Language, Fun, System,

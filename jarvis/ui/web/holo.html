@@ -4,6 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>JARVIS Hologram</title>
+<script>if (location.search === "?desk") { document.title = "JARVIS Desktop"; document.documentElement.className = "desk"; }</script>
 <style>
   :root { color-scheme: dark; --gold: #e3bd84; --ink: #0c0a09; --text: #f5f0e8; --dim: #978d82; --faint: #5d554d;
           --font: "Segoe UI Variable Display", "Segoe UI", system-ui, sans-serif; }
@@ -47,6 +48,24 @@
             transition: left .07s linear, top .07s linear, transform .15s, background .15s; }
   .cursor.pinch { background: var(--gold); transform: scale(.4); }
   @media (max-width: 720px) { .corner { top: 18px; font-size: 12px; } #pc { left: 18px; } #links { right: 18px; } .corner span + span { margin-left: 12px; } }
+  .desk { cursor: none; }
+  .desk :is(#dock, #pc, #links, #note, .cursor) { display: none; }
+  .desk #caption { bottom: 96px; width: min(620px, 46vw); }
+  #system { display: none; position: fixed; right: 36px; top: 30px; width: 296px; color: var(--dim); font-size: 12.5px;
+            font-variant-numeric: tabular-nums; pointer-events: none; }
+  .desk #system { display: block; }
+  #system .time { font-size: 62px; font-weight: 200; line-height: 1; color: var(--text); letter-spacing: -.01em; }
+  #system .date { margin: 4px 0 16px 3px; font-size: 14px; }
+  #system h2 { display: flex; justify-content: space-between; margin: 13px 0 3px; font: 400 12.5px/1.5 var(--font); color: var(--gold); }
+  #system h2 b, #system .row b { font-weight: 400; color: var(--text); }
+  #system .row { display: flex; justify-content: space-between; gap: 14px; }
+  #system .row span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  #system .row b { white-space: nowrap; }
+  #system .bar { height: 2px; margin: 3px 0 5px; background: rgba(255, 240, 220, .13); }
+  #system .bar i { display: block; height: 100%; background: var(--gold); transition: width .8s; }
+  #system .bar i.hot { background: #e58468; }
+  #system canvas { display: block; width: 100%; height: 34px; margin: 4px 0; }
+  @media (max-height: 760px) { #system .extra { display: none; } }
   [hidden] { display: none !important; }
   @media (prefers-reduced-motion: reduce) { #reply.fresh { animation: none; } }
 </style>
@@ -56,6 +75,7 @@
 <canvas id="scene" aria-label="3D hologram workspace"></canvas>
 <div id="pc" class="corner"></div>
 <div id="links" class="corner"></div>
+<div id="system"></div>
 <div id="note" role="status">Starting…</div>
 <div id="caption"><div id="heard"></div><div id="reply"></div></div>
 <div id="dock">
@@ -70,6 +90,7 @@
 
 <script type="module">
 import * as THREE from "three";
+import { DESK, showSystem } from "/desk.js";
 import { Dust, Film, LEVELS, heart, metals } from "/film.js";
 
 const $ = id => document.getElementById(id);
@@ -514,10 +535,21 @@ $("hands").onclick = () => tracking ? handsOff() : handsOn();
 // ---------------------------------------------------------------- JARVIS's state
 const NOTHING = { speaking: false, level: 0, work: { active: false } };
 let state = NOTHING, known = "", offline = false;
+// On the desktop he rests small and dim until he is called, and stops drawing
+// altogether while a window covers him.
+let awake = !DESK, presence = DESK ? 0 : 1, greet = 0;
+const asleepUnseen = () => DESK && !state.awake && state.covered;
 async function poll() {
   try {
-    const r = await fetch("/state", { cache: "no-store" });
+    const r = await fetch(DESK ? "/state?desk" : "/state", { cache: "no-store" });
     state = await r.json();
+    if (DESK) {
+      const [x, y] = state.pointer;
+      if (x !== pointer.x || y !== pointer.y) { pointer.x = x; pointer.y = y; lastTouch = performance.now(); }
+      if (state.awake && !awake) greet = 1;                    // his name was called
+      if (!asleepUnseen()) showSystem(state);
+    }
+    awake = !DESK || state.awake;
     if (offline) { offline = false; note(tracking ? HAND_HELP : HELP); }
     $("heard").textContent = state.heard || "";
     if ($("reply").textContent !== (state.reply || "")) {
@@ -579,7 +611,7 @@ function setLevel(n) {
 }
 function shoot(dt) {
   if (core.visible) dust.tick(renderer, dt);
-  film.shoot(shown ? centre : core, shown ? 0 : .7, shown ? .45 : .6);
+  film.shoot(shown ? centre : core, shown ? 0 : .7, (shown ? .45 : .6) * (.35 + .65 * presence));
 }
 // A pointer that moves, or a hand, pushes the particles aside
 function pushDust(now) {
@@ -612,16 +644,19 @@ function sharpen(from = 0) {          // waiting for the chip makes a frame look
 }
 let slow = 0;
 function watchSpeed() {              // once a second: a few slow ones in a row, and he measures again
-  slow = perf.fps < 45 && perf.fps > 3 && !document.hidden ? slow + 1 : 0;      // below that the page is only covered up
+  slow = perf.fps < 45 && awake && presence > .9 && perf.fps > 3 && !document.hidden ? slow + 1 : 0;      // below that the page is only covered up
   if (slow >= 4) { slow = 0; if (level < LEVELS.length - 1 && timed() > 12) sharpen(level + 1); }
 }
 function frame(now) {
   requestAnimationFrame(frame);
+  if (DESK && !awake && presence < .02 && (asleepUnseen() || now - before < (state.system?.battery < 30 ? 95 : 45))) return;
   const dt = Math.min((now - before) / 1000, .1); before = now;
   if (tracking) look();
   clock.value += dt;
   const target = state.speaking ? .35 + .25 * Math.sin(now / 90) * Math.sin(now / 37) : state.level;
-  voice.value += (target - voice.value) * Math.min(1, dt * 10);
+  presence += ((awake ? 1 : 0) - presence) * Math.min(1, dt * 3.5);
+  greet = Math.max(0, greet - dt * 1.6);
+  voice.value += (Math.max(target * presence, greet * .8) - voice.value) * Math.min(1, dt * 10);
   glow.value.lerp(state.speaking ? SPEAK : IDLE, Math.min(1, dt * 5)); edgeMaterial.color.copy(glow.value);
   core.userData.heart.scale.setScalar(2.2 + voice.value * 1.4);
   engine.userData.tick(calm ? 0 : dt, voice.value);
@@ -645,11 +680,11 @@ function frame(now) {
   drawTime(state.work.active || state.status === "thinking" ? "Working on it" : "");
   if (modelSheet.mesh.visible) drawModel(shownInfo);
   if (state.speaking || state.work.active) lastWord = now;
-  $("caption").classList.toggle("quiet", now - lastWord > 15000);
+  $("caption").classList.toggle("quiet", now - lastWord > 15000 || !awake);
   $("dock").classList.toggle("quiet", now - lastTouch > 5000);
   // the core makes room for his view of the screen
   const back = state.work.active ? 1 : 0; away += (back - away) * Math.min(1, dt * 4);
-  core.scale.setScalar(1 - away * .3);         // up and behind, whichever way the group is turned
+  core.scale.setScalar((1 - away * .3) * (.5 + .5 * presence));         // up and behind, whichever way the group is turned
   core.position.set(0, away * 1.75, -away * 1.6).applyQuaternion(spare.copy(centre.quaternion).invert());
   // lean with the pointer or the hands, which is what makes the depth visible
   const lean = hands.filter(h => h.seen), lx = lean.length ? lean.reduce((n, h) => n + h.px, 0) / lean.length : pointer.x,
@@ -670,6 +705,7 @@ if (!calm) [timeSheet, budgetSheet].forEach((sheet, i) => {
   const { mesh } = sheet; mesh.position.z -= 2.5; mesh.visible = false;
   setTimeout(() => { mesh.visible = true; mesh.userData.returning = true; }, 250 + i * 140);
 });
+if (DESK) [timeSheet, budgetSheet].forEach(s => { s.mesh.visible = false; s.mesh.material.visible = false; });     // the panel says it
 sharpen(); note(HELP); poll(); requestAnimationFrame(frame);
 window.holo = { film, setLevel, voice, timed, renderer, scene, camera, screen: o => { const v = o.position.clone().project(camera); return [v.x, v.y]; }, feed, loadTracker, items, centre, perf, showModel, parseSTL, hands };      // for tests and the console
 </script>

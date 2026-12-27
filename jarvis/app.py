@@ -5,10 +5,10 @@ import threading
 import time
 
 from jarvis import paths
-from jarvis.core import State, Voice
+from jarvis.core import State, Voice, load_config
 from jarvis.ears import listen
 from jarvis.mind.brain import Brain
-from jarvis.ui import window
+from jarvis.ui import hologram, window
 
 
 def main():
@@ -73,6 +73,13 @@ def main():
         bridge.start(brain, state)
     except Exception as e:
         print("remote bridge unavailable:", e)
+
+    # his place behind the desktop icons ("desktop_mode": true in config.json)
+    if load_config().get("desktop_mode"):
+        try:
+            hologram.of(brain).on_desktop(True)
+        except Exception as e:
+            print("desktop unavailable:", e)
 
     def greet():
         time.sleep(1.5)

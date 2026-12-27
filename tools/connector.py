@@ -12,7 +12,8 @@ in connector.json. Every command is shown in this window. Close the window or
 press Ctrl+C to disconnect; it does not start by itself or run hidden.
 
 This computer runs whatever arrives, so the connection must be one that nobody
-else can change: https, or the laptop's Tailscale address (100.x.y.z).
+else can change: https. On the laptop, `tailscale serve --bg 8765` gives it such an
+address (https://laptop.your-net.ts.net).
 """
 
 import getpass
@@ -36,15 +37,14 @@ def private(url):
     """Can nobody on the way read or change what this address sends?"""
     u = urllib.parse.urlsplit(url)
     host = (u.hostname or "").lower()
-    if u.scheme == "https" or host == "localhost":
-        return True
-    if u.scheme != "http":
-        return False
+    if u.scheme == "https":
+        return bool(host)
+    # Not http to a Tailscale address: with Tailscale off, the same numbers belong
+    # to somebody else's network.
     try:
-        ip = ipaddress.ip_address(host)
+        return u.scheme == "http" and ipaddress.ip_address(host).is_loopback
     except ValueError:
-        return host.endswith(".ts.net")
-    return ip.is_loopback or ip in ipaddress.ip_network("100.64.0.0/10")
+        return False
 
 
 def save(cfg):
@@ -66,9 +66,9 @@ def settings():
         return cfg
     except (OSError, ValueError):
         pass
-    url = input("JARVIS address (for example http://100.101.102.103:8765): ").strip()
+    url = input("JARVIS address (for example https://laptop.your-net.ts.net): ").strip()
     if "://" not in url:
-        url = "http://" + url
+        url = "https://" + url
     cfg = {"url": url.rstrip("/"),
            "token": getpass.getpass("Device token (typing is hidden): ").strip(),
            "name": input(f"Name for this computer [{platform.node()}]: ").strip()
@@ -110,8 +110,8 @@ def main():
     cfg = settings()
     if not private(cfg["url"]):
         sys.exit("Not connected: others on the network could change the commands sent to "
-                 f"{cfg['url']}. Use https or the laptop's Tailscale address, then "
-                 "delete connector.json and run again.")
+                 f"{cfg['url']}. Run 'tailscale serve --bg 8765' on the laptop, delete "
+                 "connector.json, and enter the https address it shows.")
     me = {"name": cfg["name"], "os": f"{platform.system()} {platform.release()}"}
     print(f"Connecting to {cfg['url']} as '{cfg['name']}'. Ctrl+C to stop.")
     connected, wait = False, 2
@@ -133,7 +133,7 @@ def main():
                 sys.exit("Wrong device token. Delete connector.json and run again.")
             if e.code == 403:
                 sys.exit(f"The name '{cfg['name']}' belongs to another computer. Choose another "
-                         "in connector.json, or remove it under \"devices\" in JARVIS's config.json.")
+                         "in connector.json, or remove it from data/devices.json on the laptop.")
             print("JARVIS answered with an error:", e.code)
             time.sleep(wait)
         except (OSError, ValueError) as e:

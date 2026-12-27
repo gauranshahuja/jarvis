@@ -13,7 +13,6 @@ import json
 import os
 import re
 import threading
-import time
 import webbrowser
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import unquote, urlsplit
@@ -64,7 +63,7 @@ class Hologram:
     def __init__(self, state, brain=None, port=PORT):
         self.state, self.brain, self.port = state, brain, port
         self._server = None
-        self._stats = (0.0, {})
+        self.desktop = None
 
     @property
     def url(self):
@@ -82,19 +81,23 @@ class Hologram:
         self.start()
         webbrowser.open(self.url)
 
+    def on_desktop(self, on):
+        """Stand behind the desktop icons (ui/desktop.py), or leave them."""
+        if on:
+            self.start()
+            if self.desktop is None:
+                from jarvis.ui.desktop import Desktop
+                self.desktop = Desktop(self.url + "?desk", self.state)
+            self.desktop.show()
+        elif self.desktop:
+            self.desktop.hide()
+
     def _system(self):
-        if time.time() - self._stats[0] > 1.0:
-            stats = {}
-            try:
-                import psutil
-                battery = psutil.sensors_battery()
-                stats = {"cpu": psutil.cpu_percent(),
-                         "ram": psutil.virtual_memory().percent,
-                         "battery": battery.percent if battery else None}
-            except Exception:
-                pass
-            self._stats = (time.time(), stats)
-        return self._stats[1]
+        try:
+            from jarvis.ui import system
+            return system.gauges()
+        except Exception:
+            return {}
 
     def snapshot(self):
         s = self.state
@@ -104,7 +107,19 @@ class Hologram:
                 "reply": s.reply, "system": self._system(),
                 "budget": BUDGET.status(), "work": s.work.snapshot(),
                 "devices": sorted(hub.online()) if hub else [],
-                "models": models()}
+                "models": models(), "awake": s.awake}
+
+    def desk(self):
+        """What only the page on the desktop needs to know."""
+        from jarvis.ui import desktop
+        return {"covered": desktop.covered(), "pointer": desktop.pointer()}
+
+
+def of(brain):
+    """The one hologram of this JARVIS, made when it is first wanted."""
+    if getattr(brain.ctx, "holo", None) is None:
+        brain.ctx.holo = Hologram(brain.ctx.state, brain)
+    return brain.ctx.holo
 
 
 def _handler(holo):
@@ -121,6 +136,10 @@ def _handler(holo):
             self.end_headers()
             self.wfile.write(body)
 
+        def _json(self, what):
+            self._send(200, json.dumps(what).encode("utf-8"), "application/json",
+                       [("Cache-Control", "no-store")])
+
         def _file(self, path, cache=False):
             with open(path, "rb") as f:
                 body = f.read()
@@ -136,7 +155,8 @@ def _handler(holo):
             if host not in ("127.0.0.1", "localhost"):
                 self._send(403, b"forbidden", "text/plain")
                 return
-            path = unquote(urlsplit(self.path).path)
+            address = urlsplit(self.path)
+            path = unquote(address.path)
             if path == "/":
                 self._file(os.path.join(WEB, "holo.html"))
             elif path == "/screen.jpg":
@@ -146,11 +166,16 @@ def _handler(holo):
                                [("Cache-Control", "no-store")])
                 else:
                     self._send(404, b"nothing yet", "text/plain")
-            elif path in ("/hands.js", "/film.js"):
+            elif path in ("/hands.js", "/film.js", "/desk.js"):
                 self._file(os.path.join(WEB, path[1:]))
             elif path == "/state":
-                self._send(200, json.dumps(holo.snapshot()).encode("utf-8"),
-                           "application/json", [("Cache-Control", "no-store")])
+                now = holo.snapshot()
+                if address.query == "desk":
+                    now.update(holo.desk())
+                self._json(now)
+            elif path == "/system":
+                from jarvis.ui import system
+                self._json(system.details())
             elif path.startswith("/models/"):
                 name = path[len("/models/"):]
                 found = inside(MODELS, name) if name in models() else None

@@ -12,18 +12,21 @@ A connector signs in with "device_token", which is separate from the phone's
 leaks it cannot be used to command this laptop.
 
 Each connector also makes up a key of its own. The first one to use a name owns
-it: config.json keeps the key's fingerprint under "devices", and nobody else can
-take that computer's work or answer for it. Delete the entry to free the name.
+it: data/devices.json keeps the key's fingerprint, and nobody else can take that
+computer's work or answer for it. Delete the entry to free the name. When the file
+can't be read, nobody is let in: an empty list would give every name away.
 """
 
 import hashlib
 import hmac
+import json
+import os
 import re
 import secrets
 import threading
 import time
 
-from jarvis.core import load_config, save_config
+from jarvis.paths import data
 
 MAX_DEVICES = 20
 ONLINE_SECONDS = 45         # no poll for this long = offline
@@ -32,6 +35,18 @@ POLL_WAIT = 20              # seconds one poll is held open
 
 def clean_name(name):
     return re.sub(r"[^a-z0-9 _-]", "", str(name).lower()).strip()[:40]
+
+
+def _known():
+    """{name: fingerprint}, or None when the file is there but can't be read."""
+    try:
+        with open(data("devices.json"), encoding="utf-8") as f:
+            known = json.load(f)
+        return known if isinstance(known, dict) else None
+    except FileNotFoundError:
+        return {}
+    except (OSError, ValueError):
+        return None
 
 
 class DeviceHub:
@@ -46,14 +61,22 @@ class DeviceHub:
             return False, False
         mark = hashlib.sha256(key.encode("utf-8")).hexdigest()
         with self._cond:
-            cfg = load_config()
-            known = cfg.get("devices") or {}
+            known = _known()
+            if known is None:
+                print("devices: data/devices.json can't be read, so nobody is let in")
+                return False, False
             if name in known:
                 return hmac.compare_digest(str(known[name]), mark), False
             if len(known) >= MAX_DEVICES:
                 return False, False
-            cfg["devices"] = {**known, name: mark}
-            save_config(cfg)
+            path = data("devices.json")
+            try:
+                with open(path + ".tmp", "w", encoding="utf-8") as f:
+                    json.dump({**known, name: mark}, f, indent=2)
+                os.replace(path + ".tmp", path)
+            except OSError as e:
+                print("devices:", e)
+                return False, False
             return True, True
 
     def online(self):

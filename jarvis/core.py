@@ -179,6 +179,13 @@ class State:
         self.source = "voice"           # who is asking: "voice" or "remote"
         self.sources = []               # [(title, url)] behind the last answer
         self.work = Work()              # what he is doing on the screen
+        self.on_desktop = False         # he stands behind the icons (ui/desktop.py)
+
+    @property
+    def awake(self):
+        """Called by name, talking, or busy: not just waiting."""
+        return bool(self.partial or self.speaking or self.status == "thinking" or self.work.active
+                    or (self.conversation and time.time() < self.conv_until))
 
     def log(self, who, text):
         self.history.append((who, text))

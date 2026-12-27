@@ -498,7 +498,7 @@ class Agent:
                          "left": max(policy.times(*t) for _, t in asks),
                          "expires": time.time() + APPROVAL_SECONDS}
         # the thing itself, not Claude's description of it
-        exact = "\n\n".join(self._exact(c) for c, _ in asks)
+        exact = policy.plainly("\n\n".join(self._exact(c) for c, _ in asks))
         self._pending["exact"] = exact
         print(f"--- waiting for your yes ---\n{exact}\n---")
         what = "; and ".join(self._spoken(c) for c, _ in asks)
@@ -820,6 +820,10 @@ class Agent:
         if not plan:
             return ("No built-in skill matches that command. Rephrase it as in "
                     "the list, or use run_powershell."), True
+        if any(skill.name == "dictation" for skill, _ in plan):
+            # it types wherever the cursor is, a terminal included
+            return ("Dictation is only for the user. Type with the screen tools, or use "
+                    "run_powershell for a command."), True
         said = []
         for skill, part in plan:
             try:

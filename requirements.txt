@@ -7,4 +7,5 @@ pillow>=10
 pynput>=1.7
 anthropic>=2.25
 psutil>=5.9
+comtypes>=1.4
 opencv-contrib-python>=4.8

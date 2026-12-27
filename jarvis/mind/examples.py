@@ -17,6 +17,7 @@ COMMANDS = {
     "take a screenshot": "screenshot", "minimize the window": "window control", "show desktop": "window control",
     "battery": "system report", "how much battery do i have": "system report", "system status": "system report",
     "how much have i spent": "budget", "show yourself": "hologram", "open the hologram": "hologram",
+    "desktop par aao": "desktop_mode", "live on the desktop": "desktop_mode", "leave the desktop": "desktop_mode",
     "tell me a joke": "chat", "how are you": "chat", "thank you so much": "chat", "speak hindi": "language",
     "lock the computer": "system", "restart the computer": "system", "flip a coin": "games", "type hello world": "dictation",
     "say that again": "repeat", "speak slower": "voice speed", "override protocol": "secret",

@@ -55,10 +55,27 @@ _PIECE = re.compile(r"""'[^']*'|"[^"]*"|[^'"]""")
 _VARIABLE = re.compile(r"\$(?!env:(?:userprofile|appdata|localappdata|temp|username|"
                        r"computername|programfiles|programdata|windir|systemroot)\b"
                        r"|home\b|pwd\b)", re.IGNORECASE)
-# -ComputerName, -CimSession and their short forms reach other computers
-_REACHES_OUT = re.compile(r"(?<!\S)-(?!count\b|contains\b|class\b|classname\b|culture\b|"
-                          r"casesensitive\b|ccontains\b|cmatch\b|clike\b|ceq\b)c\w*",
-                          re.IGNORECASE)
+# Only these parameters. Any other may reach another computer (-ComputerName,
+# -CimSession, -Session, -IPAddress and all their short forms) or do more.
+_PARAMETERS = set("""
+    path literalpath filter include exclude recurse depth force file directory hidden system name
+    property expandproperty excludeproperty first last skip unique index descending ascending tail
+    totalcount head readcount encoding raw pattern simplematch casesensitive allmatches quiet list
+    context notmatch format uformat date year month day hour minute second id includeusername
+    fileversioninfo module displayname status class classname namespace query logname maxevents newest
+    entrytype source after before providername listlog oldest autosize wrap groupby view
+    hidetableheaders width compress notypeinformation delimiter average sum maximum minimum line word
+    character leaf parent extension qualifier noqualifier isabsolute childpath resolve pathtype isvalid
+    newerthan olderthan algorithm driveletter interfacealias interfaceindex addressfamily state
+    localport remoteport localaddress remoteaddress owningprocess taskname taskpath count
+    referenceobject differenceobject includeequal excludedifferent culture stream inputobject
+    noenumerate allusers packagetypefilter psprovider erroraction and or not is isnot""".split())
+_PARAMETERS |= {how + word for how in ("", "c", "i") for word in
+                "eq ne gt lt ge le like notlike match notmatch contains notcontains in notin".split()}
+_DASHED = re.compile(r"(?<![\w.:\\/~-])-+([A-Za-z_]\w*)")
+_SH_LETTERS = re.compile(r"[abdefghlmnrstuxAFHSRT1]{1,5}")      # ls -la, df -h; never -c
+# what shows the inside of a file: which file must be plain to see
+_READERS = {"get-content", "gc", "cat", "type", "select-string", "sls"}
 # files and settings that hold secrets: reading them is worth a question
 _SECRET = re.compile(r"password|passwd|secret|token|credential|api.?key|private|\.env\b|"
                      r"\.ssh|id_rsa|id_ed25519|\.pem\b|\.pfx\b|\.kdbx|\.git-credentials|"
@@ -85,14 +102,42 @@ def only_reads(command, elsewhere=False):
     if any(p[0] == '"' and len(p) > 1 and "$(" in p for p in pieces):
         return False
     bare = "".join(p if len(p) == 1 else "\0" for p in pieces)
-    if re.search(r"[&<>(){}\[\]@=!%]", bare) or _REACHES_OUT.search(bare):
+    if re.search(r"[&<>(){}\[\]@=!%]", bare):
         return False
+    for word in _DASHED.findall(bare):
+        if word.lower() not in _PARAMETERS and not (elsewhere and _SH_LETTERS.fullmatch(word)):
+            return False
     known = _CMDLETS | (_ANYWHERE if elsewhere else _SHORT)
     for part in re.split(r"[|;]", bare):
         words = part.split()
         if not words or words[0].lower() not in known:
             return False
-    return True
+    return not _hides_a_file(c, bare, elsewhere)
+
+
+def _hides_a_file(command, bare, elsewhere):
+    """Would it show the inside of a file that its own words don't name?"""
+    for line in bare.split(";"):
+        heads = [part.split()[0].lower() for part in line.split("|")]
+        for i, head in enumerate(heads):
+            if head in _READERS and i and heads[i - 1] not in _READERS:
+                return True         # ls | cat: the files come through the pipe
+        if _READERS & set(heads) and (re.search(r"[*?\[\]]|~\d", command)
+                                      or elsewhere and "\\" in command):
+            return True             # conf?g.json, CONFIG~1.JSO, conf\\ig.json in sh
+    return False
+
+
+_UNSEEN = re.compile("[\x00-\x08\x0b-\x1f\x7f-\x9f\xad\u061c\u180e\u200b-\u200f\u2028-\u202e\u2060-\u206f\ufeff]")
+
+
+def plainly(text):
+    """The text of a question with nothing hidden in it: no invisible letters, and
+    no empty stretch that pushes the rest out of the window."""
+    text = text.replace("\r\n", "\n").replace("\t", "    ")
+    text = _UNSEEN.sub(lambda m: f"[U+{ord(m[0]):04X}]", text)
+    text = re.sub(r"[^\S\n]{24,}", lambda m: f" [... {len(m[0])} spaces ...] ", text)
+    return re.sub(r"\n(?:[^\S\n]*\n){3,}", lambda m: f"\n[... {m[0].count(chr(10)) - 1} empty lines ...]\n", text)
 
 
 # what is being attempted
