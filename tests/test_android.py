@@ -20,6 +20,7 @@ class Fake:
 
     def __init__(self):
         self.screen, self.did, self.state, self.keys = node("Chats", box=(0, 0, 100, 400)), [], "device", "false"
+        self.language = b"en-IN,hi-IN\n"
 
     def __call__(self, *args, timeout=0):
         if args[0] == "devices":
@@ -35,6 +36,8 @@ class Fake:
             return out.getvalue()
         if line.startswith("dumpsys input_method"):
             return f"mInputShown={self.keys}".encode()
+        if line.startswith("settings get"):
+            return self.language
         if line.startswith("cmd package"):
             return b"  com.whatsapp/.Main\n  com.android.settings/.Settings\n"
         self.did.append(line)
@@ -116,6 +119,32 @@ class Phone(Base):
             self.refused("tap", x=5, y=75)
         self.adb.screen = node("cats", resource_id="com.whatsapp:id/search_src", **field) + row
         self.phone.run("tap", {"x": 5, "y": 75})
+
+    def test_a_yes_for_money_keeps_the_amount(self):
+        pay = lambda total: node("Total " + total, box=(0, 300, 100, 400), clickable="false") + node("Pay")  # noqa: E731
+        self.adb.screen = pay("99")
+        self.refused("tap", x=1, y=1)
+        self.phone.allow(self.phone.asked)
+        self.adb.screen = pay("9999")
+        self.refused("tap", x=1, y=1)
+
+    def test_a_swipe_on_one_control_is_a_tap(self):
+        self.adb.screen = node("Send", box=(0, 0, 1000, 400))
+        self.refused("swipe", x=50, y=5, to_x=50, to_y=190)
+
+    def test_switches_lookalikes_and_other_languages_ask(self):
+        for screen in (node("Wi-Fi", inner=node("", checkable="true", clickable="false")), node("D\u0435l\u0435te")):
+            self.adb.screen = screen
+            self.refused("tap", x=1, y=1)
+        self.adb.screen, self.adb.language = node("Supprimer"), b"fr-FR\n"
+        self.phone.serial = None
+        self.refused("tap", x=1, y=1)
+
+    def test_what_is_in_a_secret_field_is_not_listed(self):
+        self.adb.screen = node("Row", inner=node("481516", hint="Enter OTP", **{"class": "android.widget.EditText"}))
+        listed = " ".join(self.phone.run("look", {})[2])
+        self.assertIn("not shown", listed)
+        self.assertNotIn("481516", listed)
 
     def test_words_cannot_be_hidden(self):
         for name in ("Del\u200bete", "\uff33\uff45\uff4e\uff44"):      # an invisible sign, wide letters

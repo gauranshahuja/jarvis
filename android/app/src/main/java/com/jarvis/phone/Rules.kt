@@ -8,7 +8,8 @@ import java.text.Normalizer
  */
 
 data class Box(val left: Int, val top: Int, val right: Int, val bottom: Int) {
-    fun holds(x: Int, y: Int) = x in left until right && y in top until bottom
+    fun holds(x: Int, y: Int, slop: Int = 0) =
+        x in left - slop until right + slop && y in top - slop until bottom + slop
     fun around(other: Box) = left <= other.left && top <= other.top && right >= other.right && bottom >= other.bottom
     val area get() = (right - left).toLong() * (bottom - top)
     val middle get() = Pair((left + right) / 2, (top + bottom) / 2)
@@ -20,6 +21,7 @@ data class Control(
     val clickable: Boolean = false, val field: Boolean = false, val button: Boolean = false,
     val password: Boolean = false, val focused: Boolean = false,
     val ownId: Boolean = true,      // named by the app itself, not by a web page
+    val switch: Boolean = false,    // can be on or off, or holds something that can
 )
 
 enum class Kind { APP, KEYBOARD, OWN }
@@ -51,7 +53,9 @@ data class Ask(
     /** Things that cost money or can't be undone are asked twice. */
     val times get() = if (effect == "gone" || effect == "money") 2 else 1
 
-    fun same(now: Ask) = copy(around = Rules.settled(around)) == now.copy(around = Rules.settled(now.around))
+    /** A clock or "online" may change meanwhile; nothing at all where it is asked twice. */
+    fun same(now: Ask) = this == now ||
+        times == 1 && copy(around = Rules.settled(around)) == now.copy(around = Rules.settled(now.around))
 }
 
 class Refused(message: String) : Exception(message)
@@ -90,8 +94,13 @@ object Rules {
         "(?<![a-z])(?:[mt]?pin|password|passwd|passcode|otp|cv[vc]2?|card (?:number|no)|expiry|expiration|" +
             "(?:verification|security|one.?time|login|sms|auth\\w*) code|\\d.?digit (?:code|pin|number)|" +
             "account (?:number|no)|aadhaa?r|ssn|पासवर्ड|पिन)(?![a-z])", RegexOption.IGNORE_CASE)
+    // letters that pass for others: Greek, Cyrillic, small capitals, loose accents
+    private val lookalike = Regex("[\\u0250-\\u02AF\\u0300-\\u036F\\u0370-\\u058F\\u13A0-\\u13FF\\u1D00-\\u1DBF]")
     private val readable = Regex("[A-Za-z\\u0900-\\u097F]")
     private val grants = Regex("packageinstaller|permissioncontroller|com\\.android\\.vending")
+
+    /** Is the phone in a language whose words are listed here? Otherwise more is asked. */
+    @Volatile var covered = true
 
     /** What a person would read: look-alike letters and invisible ones don't hide a word. */
     fun plain(text: String) = Normalizer.normalize(text, Normalizer.Form.NFKC).replace(Regex("[\\p{Cf}\\p{Cc}]"), "")
@@ -100,7 +109,8 @@ object Rules {
     fun wordsOf(text: String) = plain(text).replace(Regex("(?<=[a-z])(?=[A-Z])|_"), " ")
 
     internal fun settled(text: String) =
-        text.replace(Regex("\\d+|online|typing\\W*|last seen[^|]*|\\s+", RegexOption.IGNORE_CASE), "")
+        text.replace(Regex("(?<!\\d)\\d{1,2}:\\d{2}(?!\\d)(?:\\s?[ap]m)?|online|typing\\W*|" +
+            "last seen(?: (?:today|yesterday|at|on|recently))*|\\s+", RegexOption.IGNORE_CASE), "")
 
     /** "gone", "money", "leaves" or "unknown" when a tap there needs a yes, else "". */
     fun effect(c: Control?): String {
@@ -118,8 +128,9 @@ object Rules {
         }
         val known = name.split(" / ").all { harmless.matches(it) }
         if (grants.containsMatchIn(c.app) && !known && (c.button || !c.app.startsWith("com.android.vending"))) return "leaves"
-        if (c.button) return if (known) "" else "unknown"
-        return if (readable.containsMatchIn(name)) "" else "unknown"
+        if (known && !c.switch) return ""
+        return if (c.button || c.switch || !covered || lookalike.containsMatchIn(name) || !readable.containsMatchIn(name))
+            "unknown" else ""
     }
 
     private fun window(screen: Screen, c: Control?) =
@@ -132,7 +143,8 @@ object Rules {
             .filter { it != c && it.full.isNotEmpty() && !it.password && it.box.around(c.box) }
             .minByOrNull { it.box.area }?.full.orEmpty(),
         screen.controls.filter { it.field && it.full.isNotEmpty() && !it.password }.joinToString(" | ") { it.full },
-        window(screen, c).filter { !it.field && it.full.isNotEmpty() && !it.password }.take(4).joinToString(" | ") { it.full },
+        window(screen, c).filter { !it.field && it.full.isNotEmpty() && !it.password }
+            .map { it.full }.let { all -> all.filterIndexed { i, text -> i < 4 || price.containsMatchIn(text) } }.joinToString(" | "),
         place, c?.box, c?.id.orEmpty())
 
     private fun ours(screen: Screen, x: Int, y: Int) {
@@ -147,11 +159,14 @@ object Rules {
     fun tap(screen: Screen, x: Int, y: Int, hold: Boolean = false): Ask? {
         ours(screen, x, y)
         val c = screen.at(x, y)
-        val effect = effect(c).ifEmpty { if (c != null && !c.field && handsOver(screen, c)) "leaves" else "" }
+        val effect = touched(screen, c)
         if (effect.isEmpty()) return null
         return ask(if (hold) "hold" else "tap", c, effect, screen,
             if (c == null || effect == "unknown") listOf(x, y) else emptyList())
     }
+
+    private fun touched(screen: Screen, c: Control?) =
+        effect(c).ifEmpty { if (c != null && !c.field && handsOver(screen, c)) "leaves" else "" }
 
     /** A row below a field that is being written in (an address, a recipient) may send that text off. */
     private fun handsOver(screen: Screen, c: Control): Boolean {
@@ -170,13 +185,14 @@ object Rules {
         val c = screen.at(x, y)
         val wide = Math.abs(toX - x)
         val high = Math.abs(toY - y)
-        // a swipe that hardly moves is a tap; "slide to pay" is a button too
+        // a swipe that hardly moves, or ends on the control where it began, is a tap; "slide to pay" is a button too
+        val tap = wide + high < 80 || c != null && c.clickable && c.box.holds(toX, toY, 30)
         val slides = screen.controls.any { o ->
             path.any { (a, b) -> o.box.holds(a, b) } && slider.containsMatchIn(plain(o.full) + " " + o.id)
         }
         val aside = wide > high && c != null && c.clickable         // archives or deletes in lists
-        if (c != null && !slides && !aside && wide + high >= 80) return null
-        val effect = effect(c).ifEmpty { if (slides || aside) "leaves" else "" }
+        if (c != null && !slides && !aside && !tap) return null
+        val effect = touched(screen, c).ifEmpty { if (slides || aside) "leaves" else "" }
         return if (effect.isEmpty()) null else ask("swipe", c, effect, screen, listOf(x, y, toX, toY))
     }
 

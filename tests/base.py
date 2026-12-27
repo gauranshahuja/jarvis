@@ -42,6 +42,7 @@ from jarvis.hands import screen  # noqa: E402
 
 screen.name_at = lambda point=None: ""     # never ask the real screen
 screen.typed_text = lambda: ""
+screen.typed_field = lambda: (1,)
 
 
 def config(**values):

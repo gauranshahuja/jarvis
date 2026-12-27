@@ -210,6 +210,15 @@ def typed_text():
         return None
 
 
+def typed_field():
+    """Which field that is, or None when Windows can't tell."""
+    try:
+        return tuple(_automation().GetFocusedElement().GetRuntimeId()) or None
+    except Exception as e:
+        print("id of the field:", type(e).__name__, e)
+        return None
+
+
 def _registered(word):
     """Does Windows start a program by this name although it is not on the PATH?"""
     import winreg
@@ -258,7 +267,7 @@ class Screen:
         self.size = None            # of the pictures Claude sees
         self.delete_until = 0.0     # an approved deletion may be done until then
         self._answer_until = 0.0    # ...and its "Really delete?" answered
-        self._loaded = set()        # launcher windows that hold a command line
+        self._loaded = set()        # (launcher window, field in it) that hold a command line
         self._typed = ""            # into a launcher, since the last Enter
         self._left_at = None        # where we last put the mouse, as shares
         self.cancelled = threading.Event()
@@ -473,20 +482,23 @@ class Screen:
             return
         time.sleep(.1)
         line = typed_text()
+        if line is False:           # a button with the keyboard says nothing
+            return
+        field = typed_field()
         window = _user.GetForegroundWindow()
         if line is None or line and starts_something(line):
-            self._loaded.add(window)
-        elif line is not False:     # read, and harmless; a button with the keyboard says nothing
-            self._loaded.discard(window)
+            self._loaded.add((window, field))
+        elif field is not None:     # that very field was read, and is harmless now
+            self._loaded.discard((window, field))
 
     def _still_loaded(self):
-        self._loaded = {w for w in self._loaded if _user.IsWindowVisible(w)}
+        self._loaded = {(w, f) for w, f in self._loaded if _user.IsWindowVisible(w)}
         return bool(self._loaded)
 
     @staticmethod
     def _refuse_loaded():
         raise CommandNotAllowed("The text field there holds something that could start a command. "
-                                "Empty the field first, or use run_powershell.")
+                                "Empty that field or close its window first, or use run_powershell.")
 
     def _check_loaded(self, point):
         if self._still_loaded() and window_class_at(point) in LAUNCHERS:

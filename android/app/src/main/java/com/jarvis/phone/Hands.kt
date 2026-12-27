@@ -26,7 +26,15 @@ class Look(val picture: ByteArray?, val text: String)
 class Hands : AccessibilityService() {
     private var seen: Rect? = null      // the size of the screen in the last look
 
-    override fun onServiceConnected() { current = this }
+    override fun onServiceConnected() {
+        current = this
+        language()
+    }
+
+    override fun onConfigurationChanged(config: android.content.res.Configuration) = language()
+
+    private fun language() { Rules.covered = resources.configuration.locales[0].language in listOf("en", "hi") }
+
     override fun onAccessibilityEvent(event: AccessibilityEvent?) = Unit
     override fun onInterrupt() = Unit
 
@@ -56,9 +64,17 @@ class Hands : AccessibilityService() {
             val found = ArrayList<Control?>()
             // with too many to read, none is known, so that every tap there asks
             val all = root == null || kind != Kind.APP || walk(root, found, 0) != null
-            Window(box(at), kind, app, if (all) found.filterNotNull() else emptyList(), w.isFocused,
+            Window(box(at), kind, app, if (all) switches(found.filterNotNull()) else emptyList(), w.isFocused,
                 root != null && all)
         })
+    }
+
+    /** A row with a switch in it is a switch. */
+    private fun switches(all: List<Control>): List<Control> {
+        val on = all.filter { it.switch }
+        return if (on.isEmpty()) all else all.map { c ->
+            if (c.clickable && !c.switch && on.any { c.box.around(it.box) }) c.copy(switch = true) else c
+        }
     }
 
     private fun box(r: Rect) = Box(r.left, r.top, r.right, r.bottom)
@@ -81,11 +97,11 @@ class Hands : AccessibilityService() {
             found[place] = Control(
                 box(Rect().also { node.getBoundsInScreen(it) }), node.packageName?.toString().orEmpty(),
                 (if (field) own else own + inside).distinct().joinToString(" / "), id.substringAfterLast('/'),
-                node.hintText?.toString().orEmpty(), clickable, field, node.isCheckable || BUTTON.containsMatchIn(type),
-                node.isPassword, node.isFocused, id.startsWith("${node.packageName}:id/"))
+                node.hintText?.toString().orEmpty(), clickable, field, BUTTON.containsMatchIn(type),
+                node.isPassword, node.isFocused, id.startsWith("${node.packageName}:id/"), node.isCheckable)
         }
-        // what is inside a control that can be tapped belongs to that one only
-        return if (clickable) emptyList() else own + inside
+        // what is inside a control that can be tapped belongs to that one only, and what is written in a field to the field
+        return if (clickable || field || node.isPassword) emptyList() else own + inside
     }
 
     fun look(): Look {

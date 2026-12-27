@@ -45,6 +45,8 @@ _LEAVES = re.compile(r"(?<![a-z])(?:send|submit|post|repost|share|publish|reply|
                      r"sign out|log out|block|report|join|invite|save|भेजें|कॉल|अनुमति दें|ठीक है|हाँ|हां)" + _ENDS, re.IGNORECASE)
 _PRICE = re.compile(r"[₹$€£¥]\s?\d|\d\s?[₹€]|(?<![a-z])(?:rs\.?|inr|usd|eur)\s?\d", re.IGNORECASE)
 _LINK = re.compile(r"://|www\.|(?<![\w@])[\w-]+\.(?:com|org|net|in|io|co|app|me|info|xyz|link|ly|gl)(?!\w)", re.IGNORECASE)
+# letters that pass for others: Greek, Cyrillic, small capitals, loose accents
+_LOOKALIKE = re.compile("[\u0250-\u02af\u0300-\u036f\u0370-\u058f\u13a0-\u13ff\u1d00-\u1dbf]")
 _SEARCH = re.compile(r"search|find|query", re.IGNORECASE)
 # the whole label of buttons that only move about
 _HARMLESS = re.compile(r"(?:back|navigate up|go back|close|cancel|dismiss|no|no,? thanks|not now|later|skip|got it|home|search|"
@@ -104,7 +106,8 @@ class Control:
         kind = node.get("class", "")
         self.field = "EditText" in kind
         self.button = bool(re.search(r"Button|Switch|Check|Toggle|Image|Chip|FloatingAction|SeekBar", kind)) \
-            or node.get("checkable") == "true"
+            or any(n.get("checkable") == "true" for n in node.iter())   # a row with a switch in it is a switch
+        self.switch = self.button and any(n.get("checkable") == "true" for n in node.iter())
         self.clickable = node.get("clickable") == "true" or node.get("long-clickable") == "true"
         words = [node.get("text"), node.get("content-desc"), *inside]
         self.full = " / ".join(dict.fromkeys(w.strip() for w in words if w and w.strip()))
@@ -144,8 +147,10 @@ def read_controls(xml):
         if m:
             found[place] = Control(node, tuple(map(int, m.groups())), inside)
         own = [w for w in (node.get("text"), node.get("content-desc")) if w]
-        # what is inside a control that can be tapped belongs to that one only
-        return [] if node.get("clickable") == "true" else own + inside
+        # what is inside a control that can be tapped belongs to that one only, and
+        # what is written in a field to the field
+        return [] if node.get("clickable") == "true" or node.get("password") == "true" \
+            or "EditText" in node.get("class", "") else own + inside
 
     walk(ET.fromstring(xml[xml.index("<"):xml.rindex(">") + 1]))
     return [c for c in found if c]
@@ -161,10 +166,11 @@ def words_of(text):
     return re.sub(r"(?<=[a-z])(?=[A-Z])|_", " ", plain(text))
 
 
-def effect(control):
+def effect(control, covered=True):
     """"gone", "money", "leaves" or "unknown" when a tap there needs a yes, else "".
     Buttons ask unless they are known to be harmless; of the rest (rows, tabs),
-    those with a telling word ask, and those whose words we can't read."""
+    those with a telling word ask, and those whose words we can't read. All ask
+    when the phone's language is not `covered` by the lists above."""
     if control is None:
         return "unknown"
     if control.field:
@@ -179,9 +185,10 @@ def effect(control):
         return "money"
     if _LINK.search(control.full):
         return "leaves"
-    if control.button:
+    if (control.button or not covered) and not control.switch:
         return "" if all(_HARMLESS.fullmatch(w) for w in plain(control.full).split(" / ")) else "unknown"
-    return "" if re.search(r"[A-Za-z\u0900-\u097F]", control.full) else "unknown"
+    return "unknown" if control.switch or _LOOKALIKE.search(plain(control.full)) \
+        or not re.search(r"[A-Za-z\u0900-\u097F]", control.full) else ""
 
 
 def searches(field):
@@ -193,6 +200,7 @@ class Phone:
     def __init__(self, work=None):
         self.work = work
         self.serial = None
+        self.covered = True             # is it in a language whose words we know?
         self.scale = None               # phone pixels for one pixel of Claude's picture
         self.asked = None               # what was refused: (what, app, control's name, effect,
                                         # where, text on the screen, text in its fields)
@@ -218,6 +226,8 @@ class Phone:
         if len(ready) > 1:
             raise PhoneError("More than one phone is connected. Leave only one.")
         self.serial = ready[0]
+        language = self.shell("settings", "get", "system", "system_locales").strip().lower()
+        self.covered = not language or language.startswith((b"en", b"hi", b"null"))
 
     def shell(self, *words, timeout=20):
         """Each word reaches the phone as one word, whatever it contains."""
@@ -238,14 +248,17 @@ class Phone:
             return
         app = control.package if control else ""
         name = (control.full or control.id) if control else ""
-        there = [c.name for c in controls or () if c.name and not c.field and not c.password][:4]
+        there = [c.name for c in controls or () if c.name and not c.field and not c.password]
+        there = [t for i, t in enumerate(there) if i < 4 or _PRICE.search(t)]
         written = [c.full for c in controls or () if c.full and c.field and not c.password]
         place = (tuple(where), control and control.box, control and control.id, self._row(control, controls))
         this = (what, app, name, kind, place, " | ".join(there), " | ".join(written))
         yes, self._yes = self._yes, None
 
-        def same(asked):        # a clock or "online" may change meanwhile, nothing else
-            return asked[:5] + (re.sub(r"\d+|online|typing\W*|last seen[^|]*|\s+", "", asked[5], flags=re.I),) + asked[6:]
+        def same(asked):        # a clock or "online" may change meanwhile, nothing at all for money or deleting
+            return asked if kind in ("money", "gone") else asked[:5] + (re.sub(
+                r"(?<!\d)\d{1,2}:\d{2}(?!\d)(?:\s?[ap]m)?|online|typing\W*|"
+                r"last seen(?: (?:today|yesterday|at|on|recently))*|\s+", "", asked[5], flags=re.I),) + asked[6:]
         if yes and same(yes[0]) == same(this) and time.time() < yes[1]:
             return
         self.asked = this
@@ -303,7 +316,8 @@ class Phone:
         for c in self.controls() or ():
             if (c.name or c.id) and c.clickable and len(listed) < 80:
                 x, y = c.middle
-                listed.append(f"({round(x * shrink)}, {round(y * shrink)}) {c.name or c.id}")
+                secret = "(secret, not shown)" if c.password or c.field and _SECRET.search(words_of(c.about + " / " + c.id)) else ""
+                listed.append(f"({round(x * shrink)}, {round(y * shrink)}) {secret or c.name or c.id}")
         return out.getvalue(), small.size, listed
 
     def _point(self, args, x="x", y="y"):
@@ -318,15 +332,20 @@ class Phone:
         shown = re.search(rb"mInputShown=(true|false)", self.shell("dumpsys", "input_method"))
         return shown is None or shown[1] == b"true"
 
-    def _touch(self, what, x, y):
-        controls = self.controls()
-        control = self._at(controls, x, y) if controls else None
-        kind = effect(control) or ("unknown" if self._on_keyboard(controls, y) else "")
+    def _touched(self, control, controls, y):
+        """What a touch there does: effect(), and what only the rest of the screen tells."""
+        kind = effect(control, self.covered) or ("unknown" if self._on_keyboard(controls, y) else "")
         # a row below a field that is being written in (an address, a recipient) may send that text off
         field = next((c for c in reversed(controls or ()) if c.focused), None)
         if not kind and field and field.field and field.full and not control.field and not searches(field) \
                 and not all(_HARMLESS.fullmatch(w) for w in plain(control.full).split(" / ")):
             kind = "leaves"
+        return kind
+
+    def _touch(self, what, x, y):
+        controls = self.controls()
+        control = self._at(controls, x, y) if controls else None
+        kind = self._touched(control, controls, y)
         self._check(what, control, kind, controls, (x, y) if control is None or kind == "unknown" else ())
 
     def open_app(self, name):
@@ -366,7 +385,7 @@ class Phone:
         elif action == "swipe":
             x, y = self._point(args)
             to_x, to_y = self._point(args, "to_x", "to_y")
-            # a swipe that hardly moves is a tap; "slide to pay" is a button too
+            # one that hardly moves, or ends on the control where it began, is a tap; "slide to pay" is a button too
             controls = self.controls()
             control = self._at(controls, x, y) if controls else None
             wide, high = abs(to_x - x), abs(to_y - y)
@@ -374,9 +393,12 @@ class Phone:
                 c.holds(x + (to_x - x) * k // 8, y + (to_y - y) * k // 8) for k in range(9))]
             slider = any(re.search(r"slide|swipe|slider", plain(c.full) + " " + c.id, re.I) for c in under)
             aside = wide > high and control is not None and control.clickable     # archives or deletes in lists
-            short = wide + high < 80
-            if control is None or slider or aside or short:
-                self._check("swipe", control, effect(control) or ("leaves" if slider or aside else ""), controls,
+            tap = wide + high < 80
+            if control is not None and control.clickable:
+                a, b, c, d = control.box
+                tap = tap or a - 30 <= to_x < c + 30 and b - 30 <= to_y < d + 30
+            if control is None or slider or aside or tap:
+                self._check("swipe", control, self._touched(control, controls, y) or ("leaves" if slider or aside else ""), controls,
                             (x, y, to_x, to_y))
             elif self._on_keyboard(controls, y):        # some keyboards write by swiping
                 self._check("swipe", None, "unknown", controls, (x, y, to_x, to_y))

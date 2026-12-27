@@ -101,8 +101,35 @@ class RulesTest {
         assertFalse(milk.same(milk.copy(app = "com.evil")))
     }
 
+    @Test fun aYesForMoneyKeepsTheAmount() {
+        val pay = { around: String, name: String -> Rules.tap(screen(c("a"), c("b"), c("c"), c("d"),
+            c(around, Box(0, 500, 100, 600), clickable = false), c(name)), 5, 5)!! }
+        assertTrue(pay("Total ₹99", "Pay").around.contains("₹99"))
+        assertFalse(pay("Total ₹99", "Pay").same(pay("Total ₹9999", "Pay")))
+        assertFalse(pay("Total ₹99", "Send").same(pay("Total ₹9999", "Send")))
+    }
+
+    @Test fun switchesAndLookalikesAsk() {
+        assertEquals("unknown", Rules.effect(c("Wi-Fi").copy(switch = true)))
+        assertEquals("unknown", Rules.effect(c("D\u0435l\u0435te")))         // Cyrillic е
+        assertEquals("unknown", Rules.effect(c("\u1D05\u1D07ʟᴇᴛᴇ now")))
+        Rules.covered = false
+        try {
+            assertEquals("unknown", Rules.effect(c("Supprimer")))
+            assertEquals("", Rules.effect(c("Home")))
+        } finally { Rules.covered = true }
+    }
+
+    @Test fun aSwipeOnOneControlIsATap() {
+        val rows = screen(c("cats", Box(0, 0, 1000, 90), field = true, focused = true, id = "url_bar"),
+            c("Send", Box(0, 100, 1000, 300)), c("dogs", Box(0, 400, 1000, 600)), c("Rahul", Box(0, 700, 1000, 900)))
+        assertEquals("leaves", Rules.swipe(rows, 500, 110, 500, 290)!!.effect)
+        assertEquals("leaves", Rules.swipe(rows, 500, 410, 500, 590)!!.effect)     // hands over what is written
+        assertNull(Rules.swipe(rows, 500, 800, 500, 200))
+    }
+
     @Test fun swipes() {
-        val list = screen(c("Rahul", Box(0, 0, 1000, 2000)))
+        val list = screen(c("Rahul", Box(0, 1400, 1000, 1600)), c("Mum", Box(0, 400, 1000, 600)))
         assertNull(Rules.swipe(list, 500, 1500, 500, 300))
         assertNotNull(Rules.swipe(list, 100, 500, 900, 500))
         assertNotNull(Rules.swipe(screen(c("Send", Box(0, 0, 1000, 2000))), 500, 500, 500, 510))

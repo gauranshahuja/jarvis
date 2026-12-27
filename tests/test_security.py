@@ -221,6 +221,9 @@ class OnTheScreen(unittest.TestCase):
             self.s.run("key", {"text": "Escape"})       # not enough: is the line gone?
             self.refused(screen.CommandNotAllowed, "left_click", coordinate=[5, 5])
             line[0] = ""
+            with mock.patch.object(screen, "typed_field", lambda: (2,)):    # another field is empty
+                self.s.run("key", {"text": "Escape"})
+            self.refused(screen.CommandNotAllowed, "left_click", coordinate=[5, 5])
             self.s.run("key", {"text": "Escape"})
             self.s.run("left_click", {"coordinate": [5, 5]})
 
