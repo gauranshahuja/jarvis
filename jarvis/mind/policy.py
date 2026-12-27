@@ -94,6 +94,8 @@ def only_reads(command, elsewhere=False):
         return False        # ways to end a quote or a line where we don't see it
     if re.search(r"[\\/]{2}", re.sub(r"""['"]""", "", c)):
         return False        # \\server\share, https://
+    if elsewhere and "$" in c:
+        return False        # sh knows other variables, and puts them into words
     if _VARIABLE.search(c) or _SECRET.search(re.sub(r"""['"]""", "", c)):
         return False
     pieces = _PIECE.findall(c)
@@ -148,6 +150,7 @@ AGENT_DEVICE = "agent_device"       # ...or on another computer (connector.py)
 AGENT_SCREEN = "agent_screen"       # Claude clicking and typing (screen.py)
 AGENT_DELETE = "agent_delete"       # Claude about to delete on the screen
 AGENT_CODE = "agent_code"           # Claude saving a skill he wrote (learn.py)
+AGENT_PHONE = "agent_phone"         # ...about to send, pay, delete on the phone (android.py)
 AGENT_KEEP = "agent_keep"           # Claude keeping a fact or a phrase for good
 
 
@@ -165,6 +168,8 @@ def decide(kind, text, remote=False, outside=False):
         return ASK
     if kind in (AGENT_SHELL, AGENT_DEVICE):
         return ALLOW if only_reads(text, kind == AGENT_DEVICE) else ASK
+    if kind == AGENT_PHONE:
+        return ASK if text else ALLOW       # nothing asked, nothing to agree to
     if kind == AGENT_KEEP:
         return ASK if outside else ALLOW
     return ALLOW
@@ -172,6 +177,6 @@ def decide(kind, text, remote=False, outside=False):
 
 def times(kind, text):
     """How many yeses an ASK needs: more when it can't be undone."""
-    deletes = kind == AGENT_DELETE or (kind in (AGENT_SHELL, AGENT_DEVICE)
+    deletes = kind == AGENT_DELETE or kind == AGENT_PHONE and text in ("gone", "money") or (kind in (AGENT_SHELL, AGENT_DEVICE)
                                        and _DELETES.search(text))
     return max(1, ASK_CONFIRMATIONS) if deletes else 1

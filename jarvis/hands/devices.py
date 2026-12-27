@@ -44,8 +44,16 @@ def _known():
             known = json.load(f)
         return known if isinstance(known, dict) else None
     except FileNotFoundError:
-        return {}
+        pass
     except (OSError, ValueError):
+        return None
+    try:                            # where the version before kept them
+        with open(data("config.json"), encoding="utf-8") as f:
+            known = json.load(f).get("devices", {})
+        return known if isinstance(known, dict) else None
+    except FileNotFoundError:
+        return {}
+    except (OSError, ValueError, AttributeError):
         return None
 
 

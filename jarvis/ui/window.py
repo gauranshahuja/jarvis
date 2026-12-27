@@ -16,7 +16,7 @@ from jarvis.core import State  # noqa: F401  (the type of `state` below)
 INK, RAISED = "#100e0c", "#1b1815"
 TEXT, DIM, FAINT = "#f5f0e8", "#978d82", "#4a433c"
 GOLD, WARN = "#e3bd84", "#e59a82"
-IDLE, SPEAK, TALKING = (217, 164, 95), (246, 220, 174), (150, 190, 180)
+IDLE, SPEAK, TALKING = (232, 149, 74), (255, 207, 146), (150, 190, 180)
 
 W, H, MORE = 380, 560, 210          # logical pixels, before display scaling
 FRAMES, FPS = 150, 20               # one turn of the sphere
@@ -232,6 +232,7 @@ def open_settings(root, state, brain, kit):
     tk.Frame(page, bg=INK, height=px(18)).pack()
     agent_var = switch("Claude can act on this PC", "agent_enabled", False)
     screen_var = switch("He can see and use the screen", "screen_control", True)
+    phone_var = switch("He can use my Android phone", "phone_control", False)
     hindi_var = tk.BooleanVar(win, value=cfg.get("lang", "en") == "hi")
     kit.switch(page, "Reply in Hinglish", hindi_var).pack(fill="x", pady=px(5))
     bridge_var = switch("Phone and other PCs can connect", "bridge_enabled", False)
@@ -275,7 +276,7 @@ def open_settings(root, state, brain, kit):
         new.update(
             anthropic_api_key=key_var.get().strip(), ai_model=model_var.get(),
             monthly_budget_usd=limit, agent_enabled=agent_var.get(),
-            screen_control=screen_var.get(), bridge_enabled=bridge_var.get(),
+            screen_control=screen_var.get(), phone_control=phone_var.get(), bridge_enabled=bridge_var.get(),
             lang="hi" if hindi_var.get() else "en", desktop_mode=desk_var.get(),
             secret_word=secret_var.get().strip().lower() or "override protocol")
         save_config(new)
@@ -426,8 +427,9 @@ def run(state, brain, auth=None):
                      else state.partial or state.heard or "Say “Jarvis”")
         said.config(text=_shorten(state.reply))
         # ----- he is using the screen: step aside, show the frame -----
-        if state.work.active != see["working"]:
-            see["working"] = state.work.active
+        at_work = state.work.active and state.work.where == "screen"
+        if at_work != see["working"]:
+            see["working"] = at_work
             try:
                 if see["working"]:
                     if see["overlay"] is None:
@@ -492,6 +494,9 @@ def run(state, brain, auth=None):
             root.after(30, fade, step + 1)
     tick()
     fade()
+    from jarvis.ui import welcome
+    if welcome.wanted():
+        root.after(900, welcome.show, root, state, brain, kit)
     root.mainloop()
 
 

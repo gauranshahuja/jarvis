@@ -42,7 +42,8 @@ class ReadOnly(unittest.TestCase):
     def test_another_computer_may_run_sh(self):
         for c in ("ls -la /var/log", "df", "Get-Process"):
             self.assertEqual(policy.decide(policy.AGENT_DEVICE, c), policy.ALLOW, c)
-        for c in ("sort -o /etc/hosts x", "ls \\' ; rm x '", "ls; reboot", "cat /etc/shadow"):
+        for c in ("sort -o /etc/hosts x", "ls \\' ; rm x '", "ls; reboot", "cat /etc/shadow",
+                  'cat ~/.ss$home"h"/id_rsa', "cat $HOME/x"):
             self.assertEqual(policy.decide(policy.AGENT_DEVICE, c), policy.ASK, c)
 
     def test_files_that_are_not_named_plainly(self):
@@ -201,6 +202,27 @@ class OnTheScreen(unittest.TestCase):
                     self.refused(screen.CommandNotAllowed, "key", text="Return")
                     self.refused(screen.CommandNotAllowed, "type", text="\n")
 
+    def test_a_loaded_line_can_not_be_sent_off_by_a_click(self):
+        self.window, line = "CabinetWClass", ["cmd /c x"]
+        with mock.patch.object(screen, "typed_text", lambda: line[0]), \
+                mock.patch.object(screen, "window_class_at", lambda p: self.window), \
+                mock.patch.object(screen, "_user", mock.Mock(wraps=screen._user,
+                                  GetForegroundWindow=lambda: 7, IsWindowVisible=lambda h: True)):
+            self.s.run("key", {"text": "ctrl+v"})
+            line[0] = False                     # Tab: the keyboard is on the button now
+            self.s.run("key", {"text": "Tab"})
+            self.s.start()                      # the next request changes nothing
+            for name, args in (("left_click", {"coordinate": [5, 5]}), ("left_mouse_down", {}),
+                               ("left_click_drag", {"start_coordinate": [5, 5], "coordinate": [5, 5]}),
+                               ("key", {"text": "space"}), ("key", {"text": "Return"}), ("type", {"text": " "})):
+                self.refused(screen.CommandNotAllowed, name, **args)
+            self.s.run("key", {"text": "Escape"})
+            self.s.run("left_click", {"coordinate": [5, 5]})
+
+    def test_a_drag_on_delete_is_a_click(self):
+        self.name = "Delete"
+        self.refused(screen.DeleteNotApproved, "left_click_drag", start_coordinate=[5, 5], coordinate=[5, 5])
+
     def test_what_could_start_a_program(self):
         with mock.patch.object(screen.shutil, "which", lambda w: None), \
                 mock.patch.object(screen, "_registered", lambda w: w == "chrome"):
@@ -261,6 +283,19 @@ class OtherComputers(unittest.TestCase):
         config()
         self.file = os.path.join(TMP, "devices.json")
         self.addCleanup(lambda: os.path.exists(self.file) and os.remove(self.file))
+
+    def test_names_from_the_version_before_stay_taken(self):
+        mark = devices.hashlib.sha256(b"k" * 40).hexdigest()
+        config(devices={"office": mark})
+        hub = devices.DeviceHub()
+        self.assertEqual(hub.owns("office", "x" * 40), (False, False))
+        self.assertEqual(hub.owns("office", "k" * 40), (True, False))
+        self.assertEqual(hub.owns("home", "h" * 40), (True, True))
+        self.assertEqual(devices.DeviceHub().owns("office", "x" * 40), (False, False))
+        os.remove(self.file)
+        with open(os.path.join(TMP, "config.json"), "w") as f:
+            f.write("{ broken")
+        self.assertEqual(hub.owns("office", "x" * 40), (False, False))
 
     def test_an_unreadable_list_lets_nobody_in(self):
         with open(self.file, "w") as f:

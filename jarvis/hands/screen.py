@@ -194,14 +194,14 @@ def name_at(point=None):
 
 
 def typed_text():
-    """What stands in the text field with the keyboard: "" when the keyboard is
-    not in a text field, None when Windows can't tell."""
+    """What stands in the text field with the keyboard: False when the keyboard
+    is not in a text field, None when Windows can't tell."""
     try:
         import comtypes.client
         ui = _automation()
         field = ui.GetFocusedElement()
         if field.CurrentControlType not in (50003, 50004, 50030):   # list box with text, edit, document
-            return ""
+            return False
         module = comtypes.client.GetModule("UIAutomationCore.dll")
         return field.GetCurrentPattern(10002).QueryInterface(
             module.IUIAutomationValuePattern).CurrentValue or ""
@@ -258,6 +258,7 @@ class Screen:
         self.size = None            # of the pictures Claude sees
         self.delete_until = 0.0     # an approved deletion may be done until then
         self._answer_until = 0.0    # ...and its "Really delete?" answered
+        self._loaded = None         # a launcher window that holds a command line
         self._typed = ""            # into a launcher, since the last Enter
         self._left_at = None        # where we last put the mouse, as shares
         self.cancelled = threading.Event()
@@ -355,6 +356,8 @@ class Screen:
             mark = self._move(args["coordinate"])
         else:
             mark = self._cursor()
+        if button == "left":
+            self._check_loaded(mark)
         if button == "left" and self._says_delete(mark):
             self._use_approval(asked_again=True)
         down, up = BUTTONS[button]
@@ -448,14 +451,44 @@ class Screen:
         if _STARTS.search(self._typed):
             raise CommandNotAllowed("Starting a command from here is not allowed. Use "
                                     "run_powershell, which asks the user when needed.")
+        if self._still_loaded() and not set(codes) & {0x1B, 0x09} and typed_text() is False:
+            self._refuse_loaded()   # Enter or Space on a button beside the line
         if 0x0D in codes:           # what is really there, pasted or typed out of order
             line = typed_text()
-            if line is None or starts_something(line):
+            if line is None or line and starts_something(line):
                 raise CommandNotAllowed("Enter is not allowed here: the line could start a command, "
                                         "or can't be read. Use jarvis_skill to open a program, or "
                                         "run_powershell, which asks the user when needed.")
         if 0x0D in codes or 0x1B in codes:
             self._typed = ""
+
+    # A command line that got into Explorer, a dialog or Start by any way (typed,
+    # pasted, dragged) may not be sent off by any way either.
+    def _look_at_line(self, codes=()):
+        """After each input: does this window hold a command line now?"""
+        if front_window_class() not in LAUNCHERS:
+            return
+        time.sleep(.1)
+        line = typed_text()
+        if 0x1B in codes:
+            self._loaded = None
+        elif line is not False:     # moving on to a button changes nothing
+            self._loaded = _user.GetForegroundWindow() \
+                if line is None or starts_something(line) else None
+
+    def _still_loaded(self):
+        if self._loaded is not None and not _user.IsWindowVisible(self._loaded):
+            self._loaded = None
+        return self._loaded is not None
+
+    @staticmethod
+    def _refuse_loaded():
+        raise CommandNotAllowed("The text field there holds something that could start a command. "
+                                "Press Escape or change the text first, or use run_powershell.")
+
+    def _check_loaded(self, point):
+        if self._still_loaded() and window_class_at(point) in LAUNCHERS:
+            self._refuse_loaded()
 
     def _type(self, text):
         for line_no, line in enumerate(re.split(r"\r\n|\r|\n", text)):
@@ -517,13 +550,19 @@ class Screen:
             under = self._cursor()
             if name.endswith("up") and self._on_the_bin(under):
                 self._use_approval()
-            elif name.endswith("down") and self._says_delete(under):
-                self._use_approval(asked_again=True)
+            elif name.endswith("down"):
+                self._check_loaded(under)
+                if self._says_delete(under):
+                    self._use_approval(asked_again=True)
             _send(_mouse(BUTTONS["left"][name.endswith("up")]))
             self.work.step("Hold the button" if name.endswith("down") else "Let go")
         elif name == "left_click_drag":
-            if self._on_the_bin(self._share(args["coordinate"])):
+            ends = [self._share(args[k]) for k in ("start_coordinate", "coordinate")]
+            self._check_loaded(ends[0])     # a drag that ends where it began is a click
+            if self._on_the_bin(ends[1]):
                 self._use_approval()
+            elif any(self._says_delete(p) for p in ends):
+                self._use_approval(asked_again=True)
             with self._holding(args.get("text")):
                 self._move(args["start_coordinate"])
                 _send(_mouse(BUTTONS["left"][0]))
@@ -566,4 +605,5 @@ class Screen:
             self.work.step(f"Press {args['text']}")
         else:
             raise ValueError(f"Unknown screen action: {name}")
+        self._look_at_line(codes if name in ("key", "hold_key") else ())
         return "OK"

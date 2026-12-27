@@ -135,12 +135,14 @@ class Work:
 
     def __init__(self):
         self.active = False
+        self.where = "screen"       # or "phone"
         self.steps = []             # latest last
         self.picture = None         # jpeg bytes of the last look
         self.version = 0
         self.mark = None            # (x, y) of the last click, as shares 0..1
 
-    def begin(self):
+    def begin(self, where="screen"):
+        self.where = where
         if not self.active:
             self.active, self.steps, self.mark = True, [], None
 
@@ -153,7 +155,7 @@ class Work:
 
     def snapshot(self):
         return {"active": self.active, "steps": list(self.steps),
-                "picture": self.version, "mark": self.mark}
+                "picture": self.version, "mark": self.mark, "where": self.where}
 
 
 class State:

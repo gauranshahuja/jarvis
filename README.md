@@ -38,9 +38,9 @@
 ## 🚀 Quick Start
 
 1. Double-click **`setup.bat`**. It installs the Python packages and downloads the speech models, the voice and the hologram files (about 2.2 GB, of which 1.8 GB is the offline chat; `setup.bat --no-chat` leaves that out), and checks each one. Run it again any time; finished steps are skipped. Each PC needs its own setup: a `.venv` copied or synced from another PC does not work, and setup makes it again.
-2. Double-click **`run.bat`**.
+2. Double-click **`run.bat`**. The first time, one window asks what he may do: act on the PC, use the screen, your phone, the desktop, start with Windows. Everything new is off until you allow it.
 
-Needs Windows and Python 3.13. If setup says the Microsoft Visual C++ runtime is missing, run `winget install Microsoft.VCRedist.2015+.x64`.
+Needs Windows 10 or 11 and Python 3.13. Linux and Mac can only be controlled from a Windows PC, with `tools\connector.py`. If setup says the Microsoft Visual C++ runtime is missing, run `winget install Microsoft.VCRedist.2015+.x64`.
 
 When the window says *listening*:
 
@@ -87,7 +87,7 @@ These need the separate `hand-trackpad` folder next to this one. All launched by
 
 ## 🔮 Hologram screen
 
-Say **"Jarvis, show yourself"** or press *Hologram*. A metal core in glowing vapour, with thousands of particles that move with his voice and make way for your hand, the time, and this month's Claude cost. When he works on your screen, you see it here. The page measures your graphics chip and picks the finest picture it can draw smoothly; on weak chips the vapour is left out. If the PC has two graphics cards, choose *High performance* for your browser in Windows *Graphics settings* for the best picture.
+Say **"Jarvis, show yourself"** or press *Hologram*. A ball of light in seven turning layers around a small metal heart, in glowing vapour, with thousands of particles that move with his voice and make way for your hand, the time, and this month's Claude cost. When he works on your screen, you see it here. The page measures your graphics chip and picks the finest picture it can draw smoothly; on weak chips the vapour is left out. If the PC has two graphics cards, choose *High performance* for your browser in Windows *Graphics settings* for the best picture.
 
 Press the hand button to use the webcam: pinch to grab, flick to throw, pinch with both hands to resize. The camera picture never leaves the browser. Put `.stl` files in `models\\` to look at them.
 
@@ -135,6 +135,14 @@ Switch on *Phone and other PCs can connect* in Settings and restart. JARVIS then
 
 - **Phone:** open the address shown in Settings and enter the phone token. Whoever has that token controls this PC. Browsers allow the microphone only on `https` pages; on the plain address, use the keyboard's dictation key. `tailscale serve 8765` gives the laptop an `https` address.
 - **Another computer** (Windows, Linux, Mac): copy `tools\connector.py` there and run `python connector.py`. It asks for the address and the *device* token, shows every command it runs, and stops when you close it. It connects only over `https`: run `tailscale serve --bg 8765` on the laptop and use the address that shows. The first computer to use a name keeps it; to free a name, remove it from `data\devices.json`. Then: *"Jarvis, restart nginx on ubuntu"*.
+
+### Your Android phone, controlled from this PC
+
+Run `tools\phone.bat` once: it uses Google's `adb` (`winget install Google.PlatformTools`) and connects by cable or Wi-Fi. Then say *"open WhatsApp on my phone and write to Mom that I'm late"*. Claude sees the phone's screen, taps, swipes and types.
+
+- **He asks before** anything is sent, called, installed or allowed, before buttons without a name, and twice before anything is paid or deleted. The question shows the button, the app and the text that would go out; a yes covers that one step. He goes by the name Android gives a button, so an app that names its buttons oddly can slip past: watch him the first few times.
+- **He never types** into fields marked as password, PIN, one-time code or card.
+- It needs this PC switched on, Claude, and USB debugging on the phone. USB debugging gives this PC wide access to the phone, so switch it off when you no longer use this. iPhones can't be controlled this way.
 
 ## 🌙 Without Claude
 

@@ -90,7 +90,7 @@ export function metals() {
            model: new THREE.MeshPhysicalMaterial({ color: 0xb08a60, metalness: 1, roughness: .46, clearcoat: .25,
                                                    clearcoatRoughness: .25, side: THREE.DoubleSide }) };
 }
-// The heart: a white-hot bead in glass, inside three broken shells that turn
+// The heart: a white-hot bead in glass, inside three thin broken bands that turn
 export function heart({ gold, steel }, glow) {
   const g = new THREE.Group(), deg = Math.PI / 180, shells = [];
   const shell = (axis, speed, ...pieces) => {
@@ -100,11 +100,11 @@ export function heart({ gold, steel }, glow) {
   };
   const around = (material, count, gap, R, thick, lat0, lat1) => Array.from({ length: count }, (_, i) => {
     const w = Math.PI * 2 / count; return [material, R, thick, lat0 * deg, lat1 * deg, i * w + gap / 2, (i + 1) * w - gap / 2]; });
-  shell([.5, 0, .35], .22, ...around(gold, 3, .3, .64, .05, 16, 40), ...around(gold, 3, .3, .64, .05, -40, -16));
-  shell([-.75, 0, .2], -.34, ...around(steel, 4, .24, .52, .045, -15, 15));
-  shell([.15, 0, -.95], .5, [gold, .75, .026, -2.2 * deg, 2.2 * deg, 0, Math.PI * 2]);
-  const bead = new THREE.Mesh(new THREE.SphereGeometry(.13, 32, 16), new THREE.MeshBasicMaterial());
-  const glass = new THREE.Mesh(new THREE.SphereGeometry(.34, 48, 24), new THREE.MeshPhysicalMaterial({
+  shell([.5, 0, .35], .22, ...around(gold, 3, .3, .36, .016, 24, 32), ...around(gold, 3, .3, .36, .016, -32, -24));
+  shell([-.75, 0, .2], -.34, ...around(steel, 5, .3, .3, .016, -5, 5));
+  shell([.15, 0, -.95], .5, [gold, .41, .008, -1.2 * deg, 1.2 * deg, 0, Math.PI * 2]);
+  const bead = new THREE.Mesh(new THREE.SphereGeometry(.085, 32, 16), new THREE.MeshBasicMaterial());
+  const glass = new THREE.Mesh(new THREE.SphereGeometry(.2, 48, 24), new THREE.MeshPhysicalMaterial({
     color: 0x000000, roughness: .06, clearcoat: 1, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false }));
   const lamp = new THREE.PointLight(0xffffff, 1, 6, 2);
   g.add(bead, glass, lamp);
@@ -114,6 +114,85 @@ export function heart({ gold, steel }, glow) {
     lamp.color.copy(glow.value); lamp.intensity = 1.6 + voice * 6;
   };
   return g;
+}
+
+// ---------------------------------------------------------------- his mind
+// As in the films: a dense ball of light in layers, each turning its own way.
+// Broken arcs, rulers of fine marks, lines like a circuit's that turn at right
+// angles, rows like writing, spokes to the heart. Light runs along all of them.
+export function lattice({ glow, clock, voice }) {
+  let state = 11; const rand = () => (state = (state * 16807) % 2147483647) / 2147483647;
+  const between = (a, b) => a + (b - a) * rand(), TURN = Math.PI * 2;
+  const pos = [], along = [], look = [], spin = [];
+  let R = 1, axis = null, speed = 0; const lean = new THREE.Quaternion(), v = new THREE.Vector3();
+  const at = (lat, lon, r = R) => [Math.cos(lat) * Math.cos(lon) * r, Math.sin(lat) * r, Math.cos(lat) * Math.sin(lon) * r];
+  const line = (p, q, a, b, seed, power) => {
+    pos.push(...v.fromArray(p).applyQuaternion(lean).toArray(), ...v.fromArray(q).applyQuaternion(lean).toArray()); along.push(a, b); look.push(seed, power, seed, power); spin.push(...axis, speed, ...axis, speed);
+  };
+  const arc = (lat, from, to, power, r = R) => {
+    const n = Math.max(1, Math.ceil(Math.abs(to - from) * 14)), s = rand();
+    for (let i = 0; i < n; i++) line(at(lat, from + (to - from) * i / n, r), at(lat, from + (to - from) * (i + 1) / n, r), i / n, (i + 1) / n, s, power);
+  };
+  for (const [radius, arcs, rulers, traces, rows, rate] of [
+    [.5, 26, 3, 14, 6, .3], [.64, 30, 4, 20, 12, -.22], [.78, 34, 5, 26, 18, .17], [.9, 38, 5, 34, 24, -.13],
+    [1.01, 40, 6, 40, 30, .1], [1.1, 34, 6, 30, 22, -.075], [1.19, 18, 4, 12, 8, .05]]) {
+    R = radius; speed = rate;
+    axis = new THREE.Vector3(between(-1, 1), between(.3, 1), between(-1, 1)).normalize().toArray();
+    lean.set(between(-1, 1), between(-1, 1), between(-1, 1), between(-1, 1)).normalize();
+    const lat = () => Math.asin(between(-.96, .96)), edge = radius > 1.15 ? .6 : 1;
+    for (let i = 0; i < arcs * 1.5; i++) {                                  // broken arcs, some of them doubled
+      const l = lat(), a = rand() * TURN, long = between(.3, 1) ** 2 * 4.6, power = between(.25, 1) * edge;
+      arc(l, a, a + long, power); if (rand() < .35) arc(l + .022 / R, a + .1, a + long * between(.3, .9), power * .7);
+    }
+    for (let i = 0; i < rulers * 1.4; i++) {                                // fine marks beside an arc
+      const l = lat(), a = rand() * TURN, long = between(.6, 2.6), n = Math.round(long * Math.cos(l) * R / .017), s = rand();
+      for (let k = 0; k < n; k++) {
+        const lon = a + long * k / n, tall = (k % 10 === 0 ? .055 : k % 5 === 0 ? .036 : .02) / R;
+        line(at(l, lon), at(l + tall, lon), k / n, k / n, s, (k % 10 === 0 ? 1 : .55) * edge);
+      }
+    }
+    for (let i = 0; i < traces * 1.6; i++) {                                // a circuit's lines, ending in a node
+      let l = lat() * .85, o = rand() * TURN, way = rand() < .5; const s = rand(), n = 3 + rand() * 5 | 0;
+      for (let k = 0; k < n; k++, way = !way) {
+        const step = between(.05, .26) * (rand() < .5 ? -1 : 1), l2 = way ? l : Math.max(-1.3, Math.min(1.3, l + step)), o2 = way ? o + step / Math.max(.3, Math.cos(l)) : o;
+        const mid = [(l + l2) / 2, (o + o2) / 2];
+        line(at(l, o), at(...mid), k / n, (k + .5) / n, s, .85 * edge); line(at(...mid), at(l2, o2), (k + .5) / n, (k + 1) / n, s, .85 * edge);
+        l = l2; o = o2;
+      }
+      const d = .011 / R, e = d / Math.max(.3, Math.cos(l)), box = [[-d, -e], [d, -e], [d, e], [-d, e], [-d, -e]];
+      for (let k = 0; k < 4; k++) line(at(l + box[k][0], o + box[k][1]), at(l + box[k + 1][0], o + box[k + 1][1]), .5, .5, s, 1.8 * edge);
+    }
+    for (let i = 0; i < rows; i++) {                                  // rows of dashes, like writing
+      const l = lat() * .8, a = rand() * TURN, s = rand(), lines = 2 + rand() * 4 | 0;
+      for (let k = 0; k < lines; k++) for (let x = 0; x < .2;) {
+        const w = between(.008, .035); if (rand() < .8) line(at(l - k * .02 / R, a + x / R), at(l - k * .02 / R, a + (x + w) / R), x * 5, x * 5, s, .8 * edge);
+        x += w + .01;
+      }
+    }
+  }
+  axis = [0, 1, 0]; speed = .09;                                      // spokes between the heart and the layers
+  for (let i = 0; i < 110; i++) {
+    const l = Math.asin(between(-1, 1)), o = rand() * TURN, from = between(.22, .5), to = from + between(.1, .5), s = rand();
+    for (let k = 0; k < 4; k++) line(at(l, o, from + (to - from) * k / 4), at(l, o, from + (to - from) * (k + 1) / 4), k / 4, (k + 1) / 4, s, .5);
+  }
+  const g = new THREE.BufferGeometry();
+  for (const [name, values, size] of [["position", pos, 3], ["along", along, 1], ["look", look, 2], ["spin", spin, 4]])
+    g.setAttribute(name, new THREE.Float32BufferAttribute(values, size));
+  const ball = new THREE.LineSegments(g, new THREE.ShaderMaterial({ uniforms: { glow, clock, voice }, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
+    vertexShader: `attribute float along; attribute vec2 look; attribute vec4 spin; uniform float clock, voice; varying float vA, vHot;
+      void main(){ float a = clock * spin.w, c = cos(a), s = sin(a), r = length(position); vec3 k = spin.xyz;
+        vec3 q = position * c + cross(k, position) * s + k * dot(k, position) * (1. - c), n = q / r;
+        float wave = sin(n.y * 4. + clock * .8) * cos(n.x * 3. - clock * .6 + r * 3.);
+        q *= 1. + voice * (.05 + .17 * wave) * r; vec4 p = modelViewMatrix * vec4(q, 1.);
+        float run = fract(along - clock * (.09 + look.x * .16) - look.x * 7.); vHot = pow(run, 10.);
+        float beat = .72 + .28 * sin(clock * (.5 + look.x * 1.7) + look.x * 40.);               // parts of him think, others rest
+        vA = look.y * (.13 * beat + vHot * (.75 + voice * 1.6) + voice * .16) * mix(.22, 1.2, smoothstep(9.1, 6.9, -p.z));
+        gl_Position = projectionMatrix * p; }`,
+    fragmentShader: `uniform vec3 glow; varying float vA, vHot;
+      void main(){ gl_FragColor = vec4(mix(glow, vec3(1., .9, .72), vHot * .8) * vA, 1.);
+        #include <colorspace_fragment>
+      }` }));
+  ball.frustumCulled = false; return ball;
 }
 
 // ---------------------------------------------------------------- particles
@@ -134,13 +213,13 @@ export class Dust {
       fragmentShader: `precision highp float; uniform sampler2D place, speed; uniform float dt, fresh, clock, voice; uniform vec4 push[3];
         layout(location = 0) out vec4 outPlace; layout(location = 1) out vec4 outSpeed; ${HASH}
         void main(){ ivec2 at = ivec2(gl_FragCoord.xy); vec3 h = hash(gl_FragCoord.xy); vec4 p = texelFetch(place, at, 0); vec3 v = texelFetch(speed, at, 0).xyz;
-          if (fresh > .5) { p = vec4(ball(h) * (.9 + h.z * 1.1), fract(h.z * 7.3)); v = vec3(0.); }
+          if (fresh > .5) { p = vec4(ball(h) * (.95 + h.z * h.z * .8), fract(h.z * 7.3)); v = vec3(0.); }
           p.w -= dt / (5. + 9. * h.z);
           if (p.w <= 0.) { vec3 n = hash(gl_FragCoord.xy + fract(clock) * 311.); p = vec4(ball(n) * .84, 1.); v = ball(n) * .25; }
           float r = max(length(p.xyz), 1e-3); vec3 n = p.xyz / r, q = p.xyz * 2.3 + vec3(0., clock * .12, h.z * .6);
           vec3 flow = vec3(sin(q.z) + cos(q.y), sin(q.x) + cos(q.z), sin(q.y) + cos(q.x)) * .16;
           flow += cross(normalize(vec3(.25, 1., .15)), n) * (.34 / (.5 + r)) * (h.y > .2 ? 1. : -1.);
-          float want = mix(.95, 2.15, h.z * h.z) * (1. + voice * .3);
+          float want = mix(.98, 1.75, h.z * h.z * h.z) * (1. + voice * .3);
           vec3 a = (flow - v) * 1.7 + n * (want - r) * .9 + n * voice * (1. + 3. * h.y);
           a += n * smoothstep(.95, .75, r) * 5.;                         // keeps out of the metal
           for (int i = 0; i < 3; i++) { vec3 d = p.xyz - push[i].xyz; float l = length(d) + 1e-3; a += d / l * push[i].w * exp(-l * l * 5.); }

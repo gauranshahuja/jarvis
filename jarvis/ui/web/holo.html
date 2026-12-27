@@ -91,7 +91,7 @@
 <script type="module">
 import * as THREE from "three";
 import { DESK, showSystem } from "/desk.js";
-import { Dust, Film, LEVELS, heart, metals } from "/film.js";
+import { Dust, Film, LEVELS, heart, lattice, metals } from "/film.js";
 
 const $ = id => document.getElementById(id);
 let quiet = 0, lastWord = performance.now(), lastTouch = performance.now();
@@ -123,7 +123,7 @@ const camera = new THREE.PerspectiveCamera(45, 1, 0.1, 60);
 camera.position.set(0, 0.5, 8);
 camera.lookAt(0, 0, 0);
 
-const IDLE = new THREE.Color(0xd9a45f), SPEAK = new THREE.Color(0xf6dcae);
+const IDLE = new THREE.Color(0xe8954a), SPEAK = new THREE.Color(0xffcf92);
 const glow = { value: IDLE.clone() }, clock = { value: 0 }, voice = { value: 0 };
 
 const edgeMaterial = new THREE.LineBasicMaterial({ transparent: true, opacity: .16, blending: THREE.AdditiveBlending, depthWrite: false });
@@ -136,46 +136,12 @@ function add(object, radius, x, y, z) {
   scene.add(object); items.push(object); return object;
 }
 
-// ---- the centre piece: threads of light that carry his voice
+// ---- the centre piece: a ball woven from light that carries his voice
 const centre = add(new THREE.Group(), 1.5, 0, 0.1, 0);
 const core = new THREE.Group(), metal = metals(), engine = heart(metal, glow);
-core.add(engine);
+core.add(engine, lattice({ glow, clock, voice }));
 const flow = { uniforms: { glow, clock, voice }, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending };
 {
-  const rand = (seed => () => (seed = (seed * 16807) % 2147483647) / 2147483647)(7);
-  // Orbits: three tilted sets of fine rings, with a glint of light travelling
-  // round each one. Where the sets cross they weave into a sphere.
-  const pos = [], along = [], seed = [], steps = 128;
-  for (const [radius, rings, tiltX, tiltZ] of [[1.1, 30, .5, .35], [1.02, 26, -.75, .2], [.9, 22, .15, -.95]]) {
-    const turn = new THREE.Matrix4().makeRotationFromEuler(new THREE.Euler(tiltX, 0, tiltZ)), v = new THREE.Vector3();
-    for (let i = 0; i < rings; i++) {
-      const y = Math.sin(((i + .5) / rings - .5) * Math.PI * .94), rr = Math.sqrt(1 - y * y), s = rand(); let last = null;
-      for (let k = 0; k <= steps; k++) {
-        const a = k / steps * Math.PI * 2;
-        v.set(Math.cos(a) * rr, y, Math.sin(a) * rr).multiplyScalar(radius).applyMatrix4(turn);
-        const p = [v.x, v.y, v.z];
-        if (last) { pos.push(...last, ...p); along.push((k - 1) / steps, k / steps); seed.push(s, s); }
-        last = p;
-      }
-    }
-  }
-  const lines = new THREE.BufferGeometry();
-  lines.setAttribute("position", new THREE.Float32BufferAttribute(pos, 3));
-  lines.setAttribute("along", new THREE.Float32BufferAttribute(along, 1));
-  lines.setAttribute("seed", new THREE.Float32BufferAttribute(seed, 1));
-  core.add(new THREE.LineSegments(lines, new THREE.ShaderMaterial({ ...flow,
-    vertexShader: `attribute float along, seed; uniform float clock, voice; varying float vA, vHot;
-      void main(){ vec3 n = normalize(position); float r = length(position);
-        float w = sin(n.y*4. + clock*.8) * cos(n.x*3. - clock*.6 + r*3.);
-        vec3 q = position * (1. + w * (.03 + voice * .34 * r)); vec4 p = modelViewMatrix * vec4(q, 1.);
-        float run = fract(along - clock * (.035 + seed * .05) - seed * 7.);
-        vHot = pow(run, 14.);
-        vA = (.035 + vHot * (.4 + voice * 1.2) + voice * .08) * mix(.4, 1.15, smoothstep(8.9, 6.7, -p.z));
-        gl_Position = projectionMatrix * p; }`,
-    fragmentShader: `uniform vec3 glow; varying float vA, vHot;
-      void main(){ gl_FragColor = vec4(mix(glow, vec3(1., .93, .8), vHot) * vA, 1.);
-        #include <colorspace_fragment>
-      }` })));
   // Voice ring: fine bars around the ball that rise and fall as he speaks
   const bars = 360, bp = [], tip = [], bs = [];
   for (let i = 0; i < bars; i++) {
@@ -280,9 +246,9 @@ function drawBudget({ spent, limit }) {
 // What he sees while he uses the screen, with a ring where he last clicked
 const view = new Image(); let viewed = 0, viewReady = 0;
 view.onload = () => { viewReady = viewed; };
-function drawWork({ steps, picture, mark }) {
+function drawWork({ steps, picture, mark, where }) {
   if (picture && picture !== viewed) { viewed = picture; view.src = "/screen.jpg?" + picture; }
-  workSheet.draw(JSON.stringify([steps, viewReady, mark]), (g, w, h, accent) => {
+  workSheet.draw(JSON.stringify([steps, viewReady, mark, where]), (g, w, h, accent) => {
     const x = 24, y = 24, ww = w - 48, hh = h - 118;
     g.save(); g.beginPath(); g.roundRect(x, y, ww, hh, 16); g.clip();
     g.fillStyle = "#0c0a09"; g.fillRect(x, y, ww, hh);
@@ -297,7 +263,7 @@ function drawWork({ steps, picture, mark }) {
     }
     g.restore();
     const end = Sheet.text(g, steps.at(-1) ?? "Starting", 34, h - 36, 36, TEXT, 300, ww * .5);
-    const hint = "Move the mouse to take over"; g.font = `400 27px ${FONT}`;
+    const hint = where === "phone" ? "Say “Jarvis, stop” to stop him" : "Move the mouse to take over"; g.font = `400 27px ${FONT}`;
     const hx = w - 34 - g.measureText(hint).width; if (hx > end + 40) Sheet.text(g, hint, hx, h - 36, 27, DIM, 400);
   });
 }
@@ -611,7 +577,7 @@ function setLevel(n) {
 }
 function shoot(dt) {
   if (core.visible) dust.tick(renderer, dt);
-  film.shoot(shown ? centre : core, shown ? 0 : .7, (shown ? .45 : .6) * (.35 + .65 * presence));
+  film.shoot(shown ? centre : core, shown ? 0 : .36, (shown ? .45 : .2) * (.35 + .65 * presence));
 }
 // A pointer that moves, or a hand, pushes the particles aside
 function pushDust(now) {
@@ -684,7 +650,7 @@ function frame(now) {
   $("dock").classList.toggle("quiet", now - lastTouch > 5000);
   // the core makes room for his view of the screen
   const back = state.work.active ? 1 : 0; away += (back - away) * Math.min(1, dt * 4);
-  core.scale.setScalar((1 - away * .3) * (.5 + .5 * presence));         // up and behind, whichever way the group is turned
+  core.scale.setScalar(1.28 * (1 - away * .42) * (.5 + .5 * presence));         // up and behind, whichever way the group is turned
   core.position.set(0, away * 1.75, -away * 1.6).applyQuaternion(spare.copy(centre.quaternion).invert());
   // lean with the pointer or the hands, which is what makes the depth visible
   const lean = hands.filter(h => h.seen), lx = lean.length ? lean.reduce((n, h) => n + h.px, 0) / lean.length : pointer.x,
