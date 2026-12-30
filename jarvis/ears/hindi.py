@@ -28,7 +28,12 @@ _KNOWN = {k: v for v, ks in {
     "window": "विंडो", "open": "ओपन", "stop": "स्टॉप", "note": "नोट", "kya": "किया", "1": "एक", "2": "दो",
     "3": "तीन", "4": "चार", "5": "पांच पाँच", "6": "छह छः", "7": "सात", "8": "आठ", "9": "नौ",
     "10": "दस दास", "15": "पंद्रह पन्द्रह", "20": "बीस", "25": "पच्चीस", "30": "तीस", "40": "चालीस",
-    "45": "पैंतालीस", "50": "पचास", "60": "साठ", "100": "सौ"}.items() for k in ks.split()}
+    "45": "पैंतालीस", "50": "पचास", "60": "साठ", "100": "सौ", "lock": "लॉक", "shutdown": "शटडाउन", "restart": "रीस्टार्ट रिस्टार्ट",
+    "mute": "म्यूट", "minimize": "मिनिमाइज़ मिनिमाइज", "maximize": "मैक्सिमाइज़ मैक्सिमाइज",
+    "hologram": "होलोग्राम", "search": "सर्च", "type": "टाइप", "video": "वीडियो", "desktop": "डेस्कटॉप"}.items() for k in ks.split()}
+
+
+_BEFORE_DO = set("कर खोल लगा बता दे चला रोक बढ़ा बढ़ा घटा सुना हटा दिखा पढ़ पढ़ बजा".split())
 
 
 def _letters(word):
@@ -79,9 +84,13 @@ class Hindi:
         self.spelling = {_key(w): w for w in vocabulary if w.isalpha()}
 
     def roman(self, text):
-        out = []
+        out, last = [], ""
         for word in text.split():
             plain = _letters(word)
+            if word == "दो" and last in _BEFORE_DO:     # "khol do", not "khol 2"
+                out.append("do")
+                continue
+            last = word
             out.append(_KNOWN.get(word) or self.spelling.get(_key(plain)) or plain)
         return " ".join(out)
 

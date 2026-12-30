@@ -10,6 +10,7 @@ Claude or to the offline model.
 import re
 
 from jarvis.core import tokens
+from jarvis.mind import hinglish
 
 ARTICLES = {"the", "a", "an", "this", "my", "some"}
 # words that change nothing about which command is meant
@@ -36,6 +37,7 @@ _MORE = re.compile(r"^(?:tell|read|show|find|check|compare|explain|send|save|wri
 
 def clean(text):
     """Speech as text, the way the skills expect it."""
+    text = hinglish.romanise(text)
     text = text.lower().replace("%", " percent ").replace("’", "'")
     text = re.sub(r"(?<=\d),(?=\d{3})", "", text)            # 2,000
     text = re.sub(r"[.!?…]+(?=\s|$)", " ", text).replace(",", " , ")
@@ -85,12 +87,19 @@ def pick(skills, text):
 
 def plan(skills, text):
     """[(skill, its part of the sentence)], or [] when the skills can't cover
-    all of it. "Open Chrome and turn the volume up" becomes two steps."""
+    all of it. "Open Chrome and turn the volume up" becomes two steps. A command
+    in Hindi is handed on as the English one (hinglish.py)."""
     parts = [p for p in _JOIN.split(text) if p.strip()]
     if len(parts) > 1:
-        steps = [(pick(skills, p), p) for p in parts]
+        english = [hinglish.translate(p) for p in parts]
+        steps = [(pick(skills, p), p) for p in english]
         if all(s for s, _ in steps):
             return steps
+    meant = hinglish.translate(text)
+    if meant != text:               # the whole sentence is one Hindi command
+        whole = pick(skills, meant)
+        if whole is not None:
+            return [(whole, meant)]
     whole = pick(skills, text)
     if whole is None:
         return []

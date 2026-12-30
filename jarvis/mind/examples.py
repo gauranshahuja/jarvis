@@ -20,7 +20,14 @@ COMMANDS = {
     "desktop par aao": "desktop_mode", "live on the desktop": "desktop_mode", "leave the desktop": "desktop_mode",
     "tell me a joke": "chat", "how are you": "chat", "thank you so much": "chat", "speak hindi": "language",
     "lock the computer": "system", "restart the computer": "system", "flip a coin": "games", "type hello world": "dictation",
-    "say that again": "repeat", "speak slower": "voice speed", "override protocol": "secret",
+    "say that again": "repeat",
+    "chrome khol do": "open app", "awaaz kam kar do": "volume & media", "gaana band karo": "volume & media",
+    "computer band karo": "system", "screenshot le lo": "screenshot", "paanch minute ka timer laga do": "timer",
+    "12 guna 12 kitna hota hai": "calculator", "doodh laana note karo": "notes", "google par sasti flight search karo": "web search",
+    "window chhoti karo": "window control", "ek chutkula sunao": "chat", "hindi mein bolo": "language", "फिर से बोलो": "repeat",
+    "wake me up at seven": "alarm", "subah saat baje jagana": "alarm", "close chrome": "close app",
+    "chrome band karo": "close app", "weather in mumbai": "city weather", "brightness kam karo": "brightness",
+    "daily briefing": "briefing", "speak slower": "voice speed", "override protocol": "secret",
 }
 CONVERSATION = [
     "find out what the latest stable version of kicad is right now", "please delete the file old notes txt for me",
@@ -31,6 +38,8 @@ CONVERSATION = [
     "will it rain in mumbai tomorrow", "who is the next president", "what is the best time to visit goa",
     "restart nginx on ubuntu", "how do i lock a pdf", "why is the date palm called that", "tell me something interesting",
     "do you think i should run every day", "what did newton say about light", "set up a meeting for tomorrow",
-    "how much does a tesla cost", "wake me up at seven", "play a game with me", "mujhe ek kahani sunao",
+    "how much does a tesla cost", "play a game with me", "mujhe ek kahani sunao",
+    "chrome band karne se kya hoga", "computer kaise band hota hai", "mumbai ka mausam kaisa rahega",
+    "meri awaaz kaisi hai", "mujhe ek timer ke baare mein batao",
     "what is the exit poll result", "search for cheap flights to goa and tell me the lowest price", "start learning my habits", "what are the pros minus the cons",
 ]
