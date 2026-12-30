@@ -29,6 +29,21 @@ _DOWN = rf"(?:ghatao|ghata do|(?:kam|dheemi|dheema|dheere|halki|down|neeche|nich
 _N = r"(\d+(?:\.\d+)?)"
 _SUM = r"(?: (?:kitna|kitne|kya)(?: (?:hota|hua|hote|hoga))?(?: (?:hai|hain))?| (?:batao|bata do))?"
 
+# a time of day: "subah saadhe 7", "shaam ko 6"
+_PART = r"(?:(?:kal )?(?P<part>subah|savere|dopahar|shaam|sham|raat)(?: (?:ko|ke|mein|me))? )?"
+_CLOCK = r"(?P<half>saadhe |sadhe )?(?P<h>\d{1,2}|[a-z]+)(?:[:.](?P<m>\d\d))?"
+
+
+def _alarm(m, usual):
+    hour = int(m["h"]) if m["h"].isdigit() else _NUMBERS.get(m["h"])
+    if hour is None:
+        return m[0]
+    minute = m["m"] or ("30" if m["half"] else "00")
+    part = {"subah": "am", "savere": "am", "dopahar": "pm", "shaam": "pm", "sham": "pm",
+            "raat": "at night"}.get(m["part"], usual)
+    return f"set alarm for {hour}:{minute} {part}".strip()
+
+
 # (what is said, the English command). The first that fits the whole sentence wins.
 _RULES = [
     # sound and music
@@ -113,6 +128,18 @@ _RULES = [
     (rf"(?:aankh|aankhon|ankh) se (?:mouse|control)(?: (?:{_ON}))?", "eye control"),
     (rf"desktop mode (?:{_ON})", "desktop mode on"),
     (rf"desktop mode (?:{_OFF})", "desktop mode off"),
+    # alarms
+    (rf"{_PART}{_CLOCK} (?:baje )?(?:(?:mujhe )?(?:jagana|jaga dena|jagao|jaga do|uthana|utha dena|uthao|utha do))", lambda m: _alarm(m, "am")),
+    (rf"{_PART}{_CLOCK} baje (?:ka |ke liye )?alarm (?:{_ON}|set {_DO}|{_DO})", lambda m: _alarm(m, "")),
+    (rf"(?:(?:sabhi|sab|saare) )?alarms? (?:{_OFF}|cancel {_DO})", "cancel alarms"),
+    # screen, weather elsewhere, briefing
+    (rf"(?:brightness|roshni) (?:ko )?{_N}(?: percent)?(?: (?:{_DO}|set {_DO}))", r"set brightness to \1"),
+    (rf"(?:brightness|roshni) (?:ko )?(?:aur )?{_UP}", "brightness up"),
+    (rf"(?:brightness|roshni) (?:ko )?(?:aur )?{_DOWN}", "brightness down"),
+    (rf"(?!(?:aaj|kal|parso|yahan) )([a-z]+(?: [a-z]+)?) (?:ka|ke|mein|me) mausam(?: (?:(?:kaisa|kya) hai|{_TELL}))", r"weather in \1"),
+    (rf"(?:aaj ka (?:haal|briefing)|(?:daily )?briefing)(?: {_TELL}| do| de do)?", "daily briefing"),
+    # a program to close: after every other "band karo"
+    (rf"(.+?) (?:ko )?(?:(?:band|bandh|close) {_DO})", r"close \1"),
     # any program, last, so that "gaana chalu karo" is not an app
     (rf"(.+?) (?:ko )?{_OPEN}", r"open \1"),
 ]

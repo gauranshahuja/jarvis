@@ -296,7 +296,8 @@ class Timer(Skill):
     name = "timer"
     help = "set a timer for 5 minutes / remind me in 10 minutes to <x>"
     triggers = ("cancel timer", "cancel timers", "cancel reminder",
-                "cancel reminders", "clear reminders", "clear timers")
+                "cancel reminders", "clear reminders", "clear timers",
+                "cancel alarm", "cancel alarms", "clear alarms")
 
     def fits(self, text, toks):
         """Only with a length of time: "wake me at seven" is not a countdown."""
@@ -852,9 +853,10 @@ class System(Skill):
 
 
 def build_skills(ctx):
+    from jarvis.skills.extras import EXTRAS
     return [s(ctx) for s in (
         Secret, Improve, Spending, HologramScreen, OnDesktop, Powers, OpenApp, CloseApp, WebSearch, VolumeMedia,
         Screenshot, TypeText, Timer, Calc, Notes, QuestionLog, TimeDate,
         Weather, Games, SystemInfo, FaceID, Repeat, VoiceSpeed, Proactivity,
-        Language, Fun, System,
+        Language, Fun, System, *EXTRAS,
     )]

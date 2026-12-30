@@ -72,6 +72,11 @@ A skill answers only when the whole sentence is that command, so ordinary talk n
 | `hand tracking` / `virtual mouse` | Hand becomes the mouse |
 | `eye control` | Hands-free head/eye cursor |
 | `speak hindi` / `speak english` | Switch language |
+| `wake me up at 7` / `subah 7 baje jagana` | Alarm (**survives restart**) |
+| `close chrome` / `chrome band karo` | Closes a common app |
+| `weather in mumbai` / `mumbai ka mausam batao` | Weather of any city |
+| `brightness up` / `brightness kam karo` | Laptop screen brightness |
+| `daily briefing` / `aaj ka haal batao` | Time, date, weather, battery, reminders |
 | `take a screenshot` / `type <words>` | Screenshot / dictation |
 | `lock the computer` / `shutdown` / `restart` / `sign out` | System (all but lock ask first) |
 

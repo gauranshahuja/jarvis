@@ -13,6 +13,7 @@ import json
 import threading
 import time
 
+from jarvis.core import reply2
 from jarvis.paths import data
 
 STORE = data("reminders.json")
@@ -49,9 +50,10 @@ class Reminders:
     def _fire(self, item):
         label = item.get("label")
         if label:
-            self.voice.say(f"Sir, your reminder: {label}.")
+            self.voice.say(reply2(f"Sir, your reminder: {label}.", f"Sir, aapka reminder: {label}."))
         else:
-            self.voice.say(f"Sir, your {item.get('human', 'timer')} is up.")
+            human = item.get("human", "timer")
+            self.voice.say(reply2(f"Sir, your {human} is up.", f"Sir, aapka {human} poora ho gaya."))
         try:
             for _ in range(2):
                 ctypes.windll.user32.MessageBeep(0)
