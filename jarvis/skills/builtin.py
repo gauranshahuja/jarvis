@@ -82,13 +82,15 @@ class Powers(Skill):
         # the gesture key-spell adds a second lock before spells go live.
         if "eye" in text:
             if _launch_project("hand-trackpad", "eye_mouse.py"):
-                return "Eye control online. Move your head, blink to click."
+                return reply2("Eye control online. Move your head, blink to click.",
+                              "Eye control chalu hai. Sir hilaiye, click ke liye palak jhapkaiye.")
             return self._missing("eye control")
         if any(w in text for w in ("hand tracking", "hand control",
                                    "virtual mouse", "trackpad",
                                    "control with my hand")):
             if _launch_project("hand-trackpad", "hand_trackpad.py"):
-                return "Hand tracking online. Your hand is now the mouse."
+                return reply2("Hand tracking online. Your hand is now the mouse.",
+                              "Hand tracking chalu hai. Ab aapka haath hi mouse hai.")
             return self._missing("hand tracking")
         # default: the magic show, fullscreen + cinematic. Opens LOCKED — the
         # owner performs the secret key spell to begin (and it auto-records).
@@ -96,14 +98,14 @@ class Powers(Skill):
         if _launch_project("hand-trackpad", "magic_hands.py",
                            ["--fullscreen", "--theme", theme]):
             name = "Iron Man" if theme == "iron" else "Doctor Strange"
-            return (f"{name} magic loading. Perform your key spell to unlock "
-                    f"the powers, sir.")
+            return reply2(f"{name} magic loading. Perform your key spell to unlock the powers, sir.",
+                          f"{name} magic chalu ho raha hai, sir. Shaktiyan kholne ke liye apna key spell kijiye.")
         return self._missing("magic")
 
     @staticmethod
     def _missing(what):
-        return (f"The {what} module isn't installed next to me, sir. "
-                f"Install the hand-trackpad pack to enable it.")
+        return reply2(f"The {what} module isn't installed next to me, sir. Install the hand-trackpad pack to enable it.",
+                      f"{what} module install nahi hai, sir. Chalane ke liye hand-trackpad pack install kijiye.")
 
 
 class OpenApp(Skill):
@@ -144,11 +146,11 @@ class OpenApp(Skill):
                 if not _launch_project(folder, script):
                     return Powers._missing(pname)
                 self.ctx.state.last_app = pname
-                return f"Launching {pname}."
+                return reply2(f"Launching {pname}.", f"{pname} chalu kar raha hoon.")
 
         name, app = appindex.resolve(target_text, self.index)
         if not app:
-            return f"I couldn't find an app called {target_text}."
+            return reply2(f"I couldn't find an app called {target_text}.", f"{target_text} naam ka koi app nahi mila.")
         self.ctx.state.last_app = name
         try:
             if os.path.isfile(app):
@@ -158,8 +160,8 @@ class OpenApp(Skill):
             else:
                 subprocess.Popen(f'start "" {app}', shell=True)
         except Exception:
-            return f"I had trouble opening {name}."
-        return f"Opening {name}."
+            return reply2(f"I had trouble opening {name}.", f"{name} kholne mein dikkat aayi.")
+        return reply2(f"Opening {name}.", f"{name} khol raha hoon.")
 
 
 class CloseApp(Skill):
@@ -171,11 +173,11 @@ class CloseApp(Skill):
 
     def run(self, text, toks):
         if "minim" in text:
-            press(VK["lwin"], VK["down"]); return "Minimized."
+            press(VK["lwin"], VK["down"]); return reply2("Minimized.", "Minimize kar diya.")
         if "maxim" in text:
-            press(VK["lwin"], VK["up"]); return "Maximized."
+            press(VK["lwin"], VK["up"]); return reply2("Maximized.", "Maximize kar diya.")
         if "show desktop" in text:
-            press(VK["lwin"], VK["d"]); return "Showing desktop."
+            press(VK["lwin"], VK["d"]); return reply2("Showing desktop.", "Desktop dikha raha hoon.")
         if "switch" in text:
             press(VK["alt"], VK["tab"]); return None
         if "close" in text:
@@ -184,7 +186,7 @@ class CloseApp(Skill):
             ctypes.windll.user32.keybd_event(0x73, 0, 0, 0)
             ctypes.windll.user32.keybd_event(0x73, 0, 2, 0)
             ctypes.windll.user32.keybd_event(VK["alt"], 0, 2, 0)
-            return "Closed."
+            return reply2("Closed.", "Band kar diya.")
         return None
 
 
@@ -212,12 +214,13 @@ class WebSearch(Skill):
         if "youtube" in text:
             webbrowser.open(f"https://www.youtube.com/results?search_query={enc}"
                             if q else "https://youtube.com")
-            return f"Searching YouTube for {q}." if q else "Opening YouTube."
+            return reply2(f"Searching YouTube for {q}.", f"YouTube par {q} dhoondh raha hoon.") if q \
+                else reply2("Opening YouTube.", "YouTube khol raha hoon.")
         if "wikipedia" in text:
             webbrowser.open(f"https://en.wikipedia.org/wiki/Special:Search?search={enc}")
-            return f"Looking up {q} on Wikipedia."
+            return reply2(f"Looking up {q} on Wikipedia.", f"Wikipedia par {q} dekh raha hoon.")
         webbrowser.open(f"https://www.google.com/search?q={enc}")
-        return f"Searching for {q}."
+        return reply2(f"Searching for {q}.", f"{q} dhoondh raha hoon.")
 
 
 class VolumeMedia(Skill):
@@ -239,11 +242,11 @@ class VolumeMedia(Skill):
         said, n = set(toks), re.search(r"\d+", text)
         times = min(50, int(n[0])) if n else 4
         for words, key, count, reply in (
-                ({"next", "agla"}, "next", 1, "Next track."),
-                ({"previous", "last", "pichhla"}, "prev", 1, "Previous track."),
+                ({"next", "agla"}, "next", 1, reply2("Next track.", "Agla gaana.")),
+                ({"previous", "last", "pichhla"}, "prev", 1, reply2("Previous track.", "Pichhla gaana.")),
                 ({"mute", "unmute"}, "mute", 1, None),
-                ({"up", "louder", "increase", "badhao"}, "vol_up", times, "Volume up."),
-                ({"down", "quieter", "decrease", "kam"}, "vol_down", times, "Volume down."),
+                ({"up", "louder", "increase", "badhao"}, "vol_up", times, reply2("Volume up.", "Awaaz badha di.")),
+                ({"down", "quieter", "decrease", "kam"}, "vol_down", times, reply2("Volume down.", "Awaaz kam kar di.")),
                 ({"play", "pause", "resume", "gaana", "music", "song", "rok", "chup"},
                  "play", 1, None)):
             if said & words:
@@ -264,7 +267,7 @@ class Screenshot(Skill):
         path = os.path.join(os.path.expanduser("~"), "Pictures",
                             f"jarvis_{datetime.datetime.now():%Y%m%d_%H%M%S}.png")
         ImageGrab.grab().save(path)
-        return "Screenshot saved to your Pictures folder."
+        return reply2("Screenshot saved to your Pictures folder.", "Screenshot Pictures folder mein save ho gaya.")
 
 
 class TypeText(Skill):
@@ -281,8 +284,8 @@ class TypeText(Skill):
         else:
             phrase = ""
         if not phrase:
-            return "What should I type?"
-        self.ctx.say("Typing.")
+            return reply2("What should I type?", "Kya type karoon?")
+        self.ctx.say2("Typing.", "Type kar raha hoon.")
         time.sleep(0.8)
         from pynput.keyboard import Controller
         Controller().type(phrase)
@@ -310,11 +313,11 @@ class Timer(Skill):
         if router.opening(toks)[:1] in (["cancel"], ["clear"]) or super().fits(text, toks):
             if rem and rem.pending_count():
                 rem.clear()
-                return "All reminders cleared, sir."
-            return "You have no reminders set, sir."
+                return reply2("All reminders cleared, sir.", "Saare reminders hata diye, sir.")
+            return reply2("You have no reminders set, sir.", "Koi reminder set nahi hai, sir.")
         length = parse_duration(text)
         if not length:
-            return "How long should the timer be, sir?"
+            return reply2("How long should the timer be, sir?", "Timer kitni der ka lagaun, sir?")
         secs, human, rest = length
         label = rest.split(" to ", 1)[1].strip() if " to " in rest else ""
         if rem:  # persistent — survives restarts
@@ -325,7 +328,8 @@ class Timer(Skill):
                 self.ctx.say(f"Sir, your reminder: {label}." if label
                              else f"Sir, your {human} timer is up.")
             threading.Thread(target=fire, daemon=True).start()
-        return f"Timer set for {human}." + (f" I'll remind you to {label}." if label else "")
+        return reply2(f"Timer set for {human}." + (f" I'll remind you to {label}." if label else ""),
+                      f"{human} ka timer laga diya." + (f" Main {label} yaad dila dunga." if label else ""))
 
 
 class Calc(Skill):
@@ -351,11 +355,11 @@ class Calc(Skill):
         m = re.search(r"(\d+(?:\.\d+)?)\s*percent of\s*(\d+(?:\.\d+)?)", t)
         if m:
             a, b = float(m.group(1)), float(m.group(2))
-            return f"{self._fmt(a/100*b)}."
+            return reply2(f"{self._fmt(a/100*b)}.", f"Jawab hai {self._fmt(a/100*b)}.")
         if "square root" in t:
             n = parse_number(t.split("square root", 1)[1])
             if n is not None:
-                return f"The square root is {self._fmt(n**0.5)}."
+                return reply2(f"The square root is {self._fmt(n**0.5)}.", f"Square root {self._fmt(n**0.5)} hai.")
         # word ops -> symbols
         expr = (t.replace("plus", "+").replace("minus", "-")
                 .replace("times", "*").replace("multiplied by", "*")
@@ -366,9 +370,9 @@ class Calc(Skill):
             return None
         try:
             val = eval(cleaned, {"__builtins__": {}}, {})  # digits/ops only
-            return f"That is {self._fmt(val)}."
+            return reply2(f"That is {self._fmt(val)}.", f"Jawab hai {self._fmt(val)}.")
         except Exception:
-            return "I couldn't work that out."
+            return reply2("I couldn't work that out.", "Yeh hisaab nahi ho paaya.")
 
     @staticmethod
     def _fmt(v):
@@ -391,15 +395,15 @@ class Notes(Skill):
             except OSError:
                 lines = []
             if not lines:
-                return "You have no notes."
-            return "Your notes are: " + "; ".join(lines[-5:])
+                return reply2("You have no notes.", "Koi note nahi hai.")
+            return reply2("Your notes are: " + "; ".join(lines[-5:]), "Aapke notes hain: " + "; ".join(lines[-5:]))
         note = re.sub(r"^.*?\b(take a note|make a note|note down|note that|"
                       r"remember that)\b( that| of| to)?", "", text, count=1).strip(" :,.")
         if not note:
-            return "What should I note down?"
+            return reply2("What should I note down?", "Kya note karoon?")
         with open(NOTES_PATH, "a", encoding="utf-8") as f:
             f.write(f"{datetime.datetime.now():%Y-%m-%d %H:%M}  {note}\n")
-        return "Noted."
+        return reply2("Noted.", "Note kar liya.")
 
 
 class QuestionLog(Skill):
@@ -416,14 +420,14 @@ class QuestionLog(Skill):
         except OSError:
             lines = []
         if not lines:
-            return "You haven't asked me any questions yet, sir."
+            return reply2("You haven't asked me any questions yet, sir.", "Aapne abhi tak koi sawaal nahi poocha, sir.")
         recent = lines[-3:]
         qs = []
         for l in recent:
             # "[date] (source) Q: the question"
             if "Q:" in l:
                 qs.append(l.split("Q:", 1)[1].strip())
-        return "Recently you asked: " + "; ".join(qs)
+        return reply2("Recently you asked: " + "; ".join(qs), "Haal mein aapne poocha: " + "; ".join(qs))
 
 
 HI_DAYS = {"Monday": "Somvaar", "Tuesday": "Mangalvaar",
@@ -466,9 +470,11 @@ class Weather(Skill):
         try:
             with urllib.request.urlopen("https://wttr.in/?format=%l:+%C,+%t",
                                         timeout=6) as r:
-                return "Weather: " + r.read().decode().strip()
+                found = r.read().decode().strip()
+                return reply2("Weather: " + found, "Mausam: " + found)
         except Exception:
-            return "I couldn't reach the weather service. Check your internet."
+            return reply2("I couldn't reach the weather service. Check your internet.",
+                          "Mausam ki jaankari nahi mil paayi. Internet check kijiye.")
 
 
 JOKES_HI = [
@@ -564,8 +570,9 @@ class HologramScreen(Skill):
             of(self.ctx.brain).open()
         except OSError as e:
             print("hologram:", e)
-            return "I can't open the hologram screen, sir. Its port is in use."
-        return "The hologram is in your browser, sir."
+            return reply2("I can't open the hologram screen, sir. Its port is in use.",
+                          "Hologram nahi khul paaya, sir. Uska port pehle se use mein hai.")
+        return reply2("The hologram is in your browser, sir.", "Hologram aapke browser mein hai, sir.")
 
 
 class OnDesktop(Skill):
@@ -586,7 +593,8 @@ class OnDesktop(Skill):
             of(self.ctx.brain).on_desktop(on)
         except OSError as e:
             print("desktop:", e)
-            return "I can't get onto the desktop, sir. My port is in use."
+            return reply2("I can't get onto the desktop, sir. My port is in use.",
+                          "Desktop par nahi aa paaya, sir. Mera port use mein hai.")
         save_config({**load_config(), "desktop_mode": on})
         return reply2("I'll be on your desktop, sir. Just say my name.", "Desktop par aa raha hoon, sir. Bas naam lijiye.") \
             if on else reply2("The desktop is yours again, sir.", "Desktop khaali kar diya, sir.")
@@ -624,7 +632,8 @@ class Spending(Skill):
         from jarvis.mind.budget import BUDGET
         s = BUDGET.status()
         if s["spent"] is None:
-            return "I can't read the spending record, sir, so I'm not calling Claude."
+            return reply2("I can't read the spending record, sir, so I'm not calling Claude.",
+                          "Kharche ka record nahi padh pa raha, isliye Claude ko call nahi karunga.")
         return reply2(
             f"{s['spent']:.2f} of {s['limit']:.0f} dollars used this month, sir.",
             f"Is mahine {s['limit']:.0f} mein se {s['spent']:.2f} dollar kharch hue, sir.")
@@ -648,7 +657,7 @@ class Secret(Skill):
     def run(self, text, toks):
         self.ctx.state.settings_unlocked = True
         self.ctx.state.open_settings = True
-        return "Access granted. Settings unlocked, sir."
+        return reply2("Access granted. Settings unlocked, sir.", "Anumati mil gayi. Settings khul gayi hain, sir.")
 
 
 class FaceID(Skill):
@@ -660,13 +669,13 @@ class FaceID(Skill):
     def run(self, text, toks):
         face = getattr(self.ctx, "face", None)
         if not (face and face.enabled):
-            return ("I haven't learned your face yet, sir. Run face enrollment "
-                    "to teach me.")
-        self.ctx.say("Scanning, sir.")
+            return reply2("I haven't learned your face yet, sir. Run face enrollment to teach me.",
+                          "Maine abhi aapka chehra nahi seekha, sir. Face enrollment chalaiye.")
+        self.ctx.say2("Scanning, sir.", "Dekh raha hoon, sir.")
         name = face.scan(seconds=3)
         if name:
-            return f"Of course — you're {name}. Welcome, sir."
-        return "I'm afraid I don't recognise you, sir."
+            return reply2(f"Of course — you're {name}. Welcome, sir.", f"Bilkul, aap {name} hain. Swagat hai, sir.")
+        return reply2("I'm afraid I don't recognise you, sir.", "Maaf kijiye, main aapko pehchan nahi paaya, sir.")
 
 
 class Games(Skill):
@@ -746,13 +755,13 @@ class VoiceSpeed(Skill):
         cur = v.rate
         if any(w in text for w in ("faster", "speed up", "tez")):
             cur += 22
-            msg = "Speaking faster, sir."
+            msg = reply2("Speaking faster, sir.", "Ab tez bolunga, sir.")
         elif any(w in text for w in ("slower", "slow down", "dheere")):
             cur -= 22
-            msg = "Slowing down, sir."
+            msg = reply2("Slowing down, sir.", "Ab dheere bolunga, sir.")
         else:
             cur = 172
-            msg = "Back to normal speed, sir."
+            msg = reply2("Back to normal speed, sir.", "Normal speed par aa gaya, sir.")
         v.set_rate(cur)
         cfg = load_config(); cfg["voice_rate"] = v.rate; save_config(cfg)
         return msg
@@ -774,12 +783,12 @@ class Proactivity(Skill):
             save_config(cfg)
             if self.ctx.proactive:
                 self.ctx.proactive.enabled = True
-            return "Of course, sir. I'll keep you company."
+            return reply2("Of course, sir. I'll keep you company.", "Zaroor sir, main saath dunga.")
         cfg["proactive"] = False
         save_config(cfg)
         if self.ctx.proactive:
             self.ctx.proactive.enabled = False
-        return "Understood, sir. I'll only speak when spoken to."
+        return reply2("Understood, sir. I'll only speak when spoken to.", "Samajh gaya, sir. Poochne par hi bolunga.")
 
 
 class Language(Skill):
@@ -826,19 +835,19 @@ class System(Skill):
 
     def run(self, text, toks):
         if "lock" in text:
-            self.ctx.say("Locking.")
+            self.ctx.say2("Locking.", "Lock kar raha hoon.")
             time.sleep(1.2)
             ctypes.windll.user32.LockWorkStation()
             return None
         if "shutdown" in text or "shut down" in text:
             self.ctx.confirm("shutdown")
-            return "Are you sure you want to shut down? Say yes to confirm."
+            return reply2("Are you sure you want to shut down? Say yes to confirm.", "Pakka shutdown karoon? Haan boliye.")
         if "restart" in text or "reboot" in text:
             self.ctx.confirm("restart")
-            return "Are you sure you want to restart? Say yes to confirm."
+            return reply2("Are you sure you want to restart? Say yes to confirm.", "Pakka restart karoon? Haan boliye.")
         if "sign out" in text or "log off" in text:
             self.ctx.confirm("sign out")
-            return "Are you sure you want to sign out? Say yes to confirm."
+            return reply2("Are you sure you want to sign out? Say yes to confirm.", "Pakka sign out karoon? Haan boliye.")
         return None
 
 

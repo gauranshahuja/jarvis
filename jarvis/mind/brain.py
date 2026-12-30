@@ -17,7 +17,8 @@ import threading
 import time
 
 from jarvis.core import STOP_WORDS, load_config, reply2, tokens
-from jarvis.mind import router
+from jarvis.ears.hindi import _key
+from jarvis.mind import hinglish, router
 from jarvis.mind.agent import NO, YES, Agent, agreed
 from jarvis.mind.chat import Chat
 from jarvis.mind.learn import Learned
@@ -26,7 +27,7 @@ from jarvis.skills.builtin import build_skills
 CONFIRM_SECONDS = 30        # "shut down?" without an answer means no
 POWER = {"shutdown": ["/s", "/t", "5"], "restart": ["/r", "/t", "5"], "sign out": ["/l"]}
 GOODBYE = ("goodbye", "good bye", "bye jarvis", "bye", "power down", "exit", "quit",
-           "shut yourself down", "band ho jao")
+           "shut yourself down", "band ho jao", "alvida")
 
 
 class Context:
@@ -124,12 +125,17 @@ class Brain:
     def vocabulary(self):
         """Every word his commands are made of, as they are spelt here."""
         phrases = [t for s in self.skills for t in s.triggers]
-        return {w for p in phrases for w in tokens(p)} | router.FILLER | set(YES + NO)
+        known = {w for p in phrases for w in tokens(p)} | router.FILLER | set(YES + NO)
+        spelt = {_key(w) for w in known}    # keep one spelling: gaana, not gana too
+        return known | {w for w in hinglish.WORDS if _key(w) not in spelt}
 
     def handle(self, text, hindi="", by_name=True):
         """`hindi` is what the Hindi recogniser made of the same words. Without
         his name it may not have been meant for him. Returns who dealt with it."""
         with self.lock:
+            # typed in Devanagari: keep the original for Claude too
+            if not hindi and hinglish.romanise(text) != text:
+                hindi = text
             text = router.clean(text)
             if not text:
                 return
@@ -153,7 +159,7 @@ class Brain:
         if self.ctx.pending:
             return self._confirm(toks)
         if router.fit(toks, GOODBYE):
-            self.ctx.say("Goodbye, sir.")
+            self.ctx.say2("Goodbye, sir.", "Alvida, sir.")
             time.sleep(1.8)
             os._exit(0)
 
@@ -191,8 +197,9 @@ class Brain:
         except Exception as e:
             print(f"skill error in {skill.name!r}: {type(e).__name__}: {e}")
             self.learned.failed(skill, e)
-            reply = random.choice(("My apologies, sir, that didn't work.",
-                                   "Something went wrong with that one, sir."))
+            reply = reply2(random.choice(("My apologies, sir, that didn't work.",
+                                          "Something went wrong with that one, sir.")),
+                           "Maaf kijiye sir, yeh nahi ho paaya.")
         if reply:
             self.ctx.say(reply)
 
@@ -200,8 +207,8 @@ class Brain:
         action = self.ctx.pending
         self.ctx.clear_pending()
         if agreed(toks):
-            self.ctx.say("Confirmed.")
+            self.ctx.say2("Confirmed.", "Theek hai, kar raha hoon.")
             subprocess.Popen(["shutdown", *POWER[action]])
         else:
-            self.ctx.say("Cancelled.")
+            self.ctx.say2("Cancelled.", "Radd kar diya.")
         return "answer"
